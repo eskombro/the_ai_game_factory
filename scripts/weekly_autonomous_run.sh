@@ -24,6 +24,17 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
 nvm use default > /dev/null
 
+# Authenticate headless claude with a long-lived subscription token (from
+# `claude setup-token`) instead of the interactive OAuth login, whose refresh
+# periodically expires and silently breaks every daily run until someone logs
+# in again. Kept outside the repo so it can never be committed. Unset any API
+# key so runs bill against the subscription, never API credits.
+CLAUDE_TOKEN_FILE="$HOME/.config/the_ai_game_factory/claude_oauth_token"
+if [ -s "$CLAUDE_TOKEN_FILE" ]; then
+  export CLAUDE_CODE_OAUTH_TOKEN="$(< "$CLAUDE_TOKEN_FILE")"
+fi
+unset ANTHROPIC_API_KEY
+
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR"
 

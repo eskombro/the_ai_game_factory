@@ -49,11 +49,68 @@ cd "$REPO_DIR"
 # this file is what tells you how far it actually got.
 export PIPELINE_LOG="$(dirname "$REPO_DIR")/pipeline_checkpoints.log"
 
+# Failure alerting. Without it a failed run just stops (set -e) and the only
+# trace is the log, which once let an expired login break a week of runs
+# unnoticed. On any failure, open a GitHub issue (or comment on the one already
+# open) so GitHub notifies the repo owner; the next successful run closes it.
+# A usage-limit stop only alerts when it repeats on consecutive runs, since the
+# next day's firing normally resumes it. The repo is public: only the failing
+# command and the tail of claude's output go into the issue.
+ALERT_REPO="eskombro/the_ai_game_factory"
+ALERT_LABEL="cron-failure"
+ALERT_TITLE="Daily autonomous run is failing"
+ALERT_STATE="$(dirname "$REPO_DIR")/cron_alert_state"  # consecutive usage-limit stops
+RUN_OUT="$(mktemp)"
+STEP="setup"  # the step running when the script exits, named in the alert
+
+on_exit() {
+  local status=$1 issue limit_runs body
+  trap - EXIT
+  set +e
+  issue="$(gh issue list --repo "$ALERT_REPO" --label "$ALERT_LABEL" --state open \
+    --json number -q '.[0].number // empty')"
+
+  if [ "$status" -eq 0 ]; then
+    rm -f "$ALERT_STATE"
+    [ -n "$issue" ] && gh issue close "$issue" --repo "$ALERT_REPO" \
+      --comment "Recovered: run at $(date -u +%Y-%m-%dT%H:%M:%SZ) succeeded."
+  else
+    if grep -qiE "hit your .*limit" "$RUN_OUT"; then
+      limit_runs=$(( $(cat "$ALERT_STATE" 2>/dev/null || echo 0) + 1 ))
+      echo "$limit_runs" > "$ALERT_STATE"
+    else
+      limit_runs=0
+      rm -f "$ALERT_STATE"
+    fi
+
+    if [ "$limit_runs" -eq 1 ]; then
+      echo "Usage limit hit; not alerting unless it repeats on the next run."
+    else
+      body="$(printf 'Run at %s exited with status %s.\n\nFailed step: `%s`\n\nLast output:\n```\n%s\n```\n\nFull log: `weekly_run.log` on the VPS.' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$status" "$STEP" "$(tail -n 20 "$RUN_OUT")")"
+      if [ -n "$issue" ]; then
+        gh issue comment "$issue" --repo "$ALERT_REPO" --body "$body"
+      else
+        gh issue create --repo "$ALERT_REPO" --label "$ALERT_LABEL" \
+          --title "$ALERT_TITLE" --body "$body"
+      fi || echo "Failed to send failure alert."
+    fi
+  fi
+
+  rm -f "$RUN_OUT"
+  exit "$status"
+}
+trap 'on_exit $?' EXIT
+
 echo "===== weekly_autonomous_run.sh starting at $(date -u +%Y-%m-%dT%H:%M:%SZ) =====" | tee -a "$PIPELINE_LOG"
 
+STEP="git checkout main"
 git checkout main
+STEP="git pull origin main"
 git pull origin main
 
-claude -p "$(cat scripts/weekly_prompt.md)" --dangerously-skip-permissions --verbose
+STEP="claude"
+claude -p "$(cat scripts/weekly_prompt.md)" --dangerously-skip-permissions --verbose 2>&1 | tee "$RUN_OUT"
+STEP="finish"
 
 echo "===== weekly_autonomous_run.sh finished at $(date -u +%Y-%m-%dT%H:%M:%SZ) =====" | tee -a "$PIPELINE_LOG"

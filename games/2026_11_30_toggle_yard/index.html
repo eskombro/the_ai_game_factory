@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Toggle Yard</title>
+<style>
+  :root { --ink:#141a26; --ink2:#1c2434; --rail:#efe6d2; --dim:#3a4558; --text:#efe6d2; --muted:#8b96a8; --accent:#e8603c; }
+  html, body { margin: 0; padding: 0; height: 100%; background: var(--ink); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;
+    -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+             background: rgba(14,19,29,0.86); text-align: center; padding: 24px 24px 96px; box-sizing: border-box;
+             -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); animation: fadeIn .35s ease-out; }
+  .card { max-width: 360px; width: 100%; background: var(--ink2); border: 1px solid #2c3648; border-radius: 18px;
+          padding: 26px 24px 24px; box-sizing: border-box; box-shadow: 0 18px 50px rgba(0,0,0,.45); animation: rise .45s cubic-bezier(.2,.9,.3,1.2); }
+  .eyebrow { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+  .overlay h1 { margin: 0 0 4px; font-size: 34px; font-weight: 800; letter-spacing: -.02em; }
+  .lines { display: flex; justify-content: center; gap: 6px; margin: 10px 0 16px; }
+  .lines i { display: block; width: 26px; height: 5px; border-radius: 3px; }
+  .overlay p { line-height: 1.45; margin: 8px 0; font-size: 15px; color: #c9cfda; text-align: left; }
+  .overlay p b { color: var(--text); }
+  .stat { text-align: center !important; font-size: 18px !important; color: var(--text) !important; font-variant-numeric: tabular-nums; }
+  #finalScore { font-size: 40px !important; font-weight: 800; margin: 6px 0 0 !important; }
+  #bestScore { color: var(--muted) !important; font-size: 14px !important; letter-spacing: .12em; text-transform: uppercase; }
+  .overlay button { margin-top: 20px; font: 700 18px/1 inherit; font-family: inherit; letter-spacing: .06em; text-transform: uppercase;
+    padding: 16px 44px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; cursor: pointer;
+    box-shadow: 0 4px 0 #a8401f, 0 10px 24px rgba(232,96,60,.35); transition: transform .08s ease, box-shadow .08s ease; touch-action: manipulation; }
+  .overlay button:active { transform: translateY(3px); box-shadow: 0 1px 0 #a8401f, 0 4px 12px rgba(232,96,60,.3); }
+  .hidden { display: none; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .overlay, .card { animation: none; } }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="startScreen" class="overlay">
+ <div class="card">
+  <div class="eyebrow">Night shift &middot; Rail yard</div>
+  <h1>Toggle Yard</h1>
+  <div class="lines"><i style="background:#e8603c"></i><i style="background:#56b4e9"></i><i style="background:#f0e442"></i><i style="background:#2bb58a"></i></div>
+  <p>Trains roll down a branching yard. Tap a junction to flip it and steer each train into a station of its own color.</p>
+  <p><b>Catch:</b> every junction flips by itself each time a train passes through it. Plan ahead and you need fewer taps.</p>
+  <p>Wrong station costs a heart. You have 3. If nobody tapped a train's junctions after it showed up, it scores double.</p>
+  <button id="startBtn">Start</button>
+ </div>
+</div>
+
+<div id="overScreen" class="overlay hidden">
+ <div class="card">
+  <div class="eyebrow">End of line</div>
+  <h1>Yard Closed</h1>
+  <p id="finalScore" class="stat">Score: 0</p>
+  <p id="bestScore" class="stat">Best: 0</p>
+  <button id="restartBtn">Play Again</button>
+ </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d');
+  var startScreen = document.getElementById('startScreen');
+  var overScreen = document.getElementById('overScreen');
+  var finalScoreEl = document.getElementById('finalScore');
+  var bestScoreEl = document.getElementById('bestScore');
+
+  // Palette of station/train colors (placeholder)
+  // Okabe-Ito inspired; each color also gets its own glyph (see SHAPES) for colorblind players.
+  var PALETTE = ['#e8603c', '#56b4e9', '#f0e442', '#2bb58a', '#b98ae6', '#f5a623', '#3d7fe0', '#f28cb8'];
+  var SHAPES  = ['circle', 'square', 'triangle', 'diamond', 'star', 'cross', 'hex', 'ring'];
+  var C = { bg: '#141a26', grid: '#1f2838', rail: '#efe6d2', railDim: '#3a4558', sleeper: '#2a3446',
+            node: '#1c2434', text: '#efe6d2', muted: '#8b96a8', bad: '#ff5a5a', good: '#efe6d2' };
+  var FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+  // cosmetic-only state
+  var swAng = [], pulses = [], ripples = [], shakeT = 0, gridCanvas = null, audioCtx = null;
+
+  // Tree: switches are nodes 0..6 (heap order), stations are nodes 7..14. Node -1 is the spawn point.
+  var NUM_SWITCHES = 7;
+  var NUM_STATIONS = 8;
+  var SPAWN = -1;
+
+  var W = 0, H = 0, DPR = 1;
+  var nodePos = {};          // node id -> {x, y}
+  var stationW = 0, stationH = 40;
+  var SWITCH_R = 16, HIT_R = 40;
+
+  var state = 'start';       // 'start' | 'play' | 'over'
+  var switches, switchTapTime, switchFlash, stationColors, activeColors;
+  var trains, floaters, score, hearts, elapsed, spawnTimer, nextColor, delivered, banner, bannerTime;
+  var best = 0;
+  try { best = parseInt(localStorage.getItem('toggleYardBest') || '0', 10) || 0; } catch (e) { best = 0; }
+
+  // ---------- layout ----------
+  function resize() {
+    DPR = window.devicePixelRatio || 1;
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    var top = 70;             // HUD band
+    var bottomMargin = 90;    // keep stations clear of the bottom-right rating widget
+    var stationY = H - bottomMargin - stationH / 2;
+    var levelGap = (stationY - top) / 4;
+    nodePos[SPAWN] = { x: W / 2, y: top };
+    for (var n = 0; n < NUM_SWITCHES + NUM_STATIONS; n++) {
+      var level = Math.floor(Math.log2(n + 1));
+      var k = n - (Math.pow(2, level) - 1);
+      var count = Math.pow(2, level);
+      nodePos[n] = { x: (k + 0.5) / count * W, y: top + levelGap * (level + 1) };
+    }
+    stationW = W / NUM_STATIONS - 6;
+    HIT_R = Math.min(44, W / 9);
+    buildGrid();
+  }
+  function buildGrid() {
+    gridCanvas = document.createElement('canvas');
+    gridCanvas.width = canvas.width; gridCanvas.height = canvas.height;
+    var g = gridCanvas.getContext('2d');
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+    var grd = g.createRadialGradient(W / 2, H * 0.45, 0, W / 2, H * 0.45, Math.max(W, H) * 0.8);
+    grd.addColorStop(0, 'rgba(40,52,74,0.55)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, W, H);
+    g.fillStyle = C.grid;
+    for (var gx = 12; gx < W; gx += 24) for (var gy = 12; gy < H; gy += 24) { g.fillRect(gx - 1, gy - 1, 2, 2); }
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function segLen(a, b) {
+    var p = nodePos[a], q = nodePos[b];
+    return Math.hypot(q.x - p.x, q.y - p.y);
+  }
+
+  // ---------- difficulty ----------
+  function colorCountFor(d) { return d >= 30 ? 8 : d >= 12 ? 6 : 4; }
+  function trainSpeed() { return H * (0.085 + 0.125 * (1 - Math.exp(-delivered / 28))); }       // px/s
+  function spawnInterval() { return 1.5 + 2.3 * Math.exp(-delivered / 22); }             // seconds
+
+  function shuffle(a) {
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a;
+  }
+
+  // Assign station colors. 4 colors => sibling pairs share a color.
+  function paintStations(nColors) {
+    activeColors = PALETTE.slice(0, nColors);
+    if (nColors === 4) {
+      var order = shuffle(activeColors.slice());
+      stationColors = [order[0], order[0], order[1], order[1], order[2], order[2], order[3], order[3]];
+    } else {
+      var list = activeColors.slice();
+      while (list.length < NUM_STATIONS) list.push(activeColors[Math.floor(Math.random() * nColors)]);
+      stationColors = shuffle(list);
+    }
+  }
+
+  function randomColor() { return activeColors[Math.floor(Math.random() * activeColors.length)]; }
+
+  // ---------- game flow ----------
+  function beep(freq, dur, type, vol) {
+    try {
+      if (!audioCtx) return;
+      var o = audioCtx.createOscillator(), gn = audioCtx.createGain(), t = audioCtx.currentTime;
+      o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
+      gn.gain.setValueAtTime(vol || 0.06, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(gn); gn.connect(audioCtx.destination); o.start(t); o.stop(t + dur + 0.02);
+    } catch (e) {}
+  }
+  function initAudio() {
+    try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) {}
+  }
+
+  function startGame() {
+    switches = []; switchTapTime = []; switchFlash = [];
+    for (var i = 0; i < NUM_SWITCHES; i++) { switches.push(Math.random() < 0.5 ? 0 : 1); switchTapTime.push(-1); switchFlash.push(0); }
+    trains = []; floaters = [];
+    score = 0; hearts = 3; elapsed = 0; delivered = 0;
+    paintStations(4);
+    nextColor = randomColor();
+    spawnTimer = 1.2;
+    banner = ''; bannerTime = 0;
+    swAng = []; pulses = []; ripples = []; shakeT = 0;
+    initAudio();
+    state = 'play';
+    startScreen.classList.add('hidden');
+    overScreen.classList.add('hidden');
+  }
+
+  function endGame() {
+    state = 'over';
+    if (score > best) { best = score; try { localStorage.setItem('toggleYardBest', String(best)); } catch (e) {} }
+    finalScoreEl.textContent = 'Score: ' + score;
+    bestScoreEl.textContent = 'Best: ' + best;
+    overScreen.classList.remove('hidden');
+  }
+
+  function spawnTrain() {
+    trains.push({ color: nextColor, from: SPAWN, to: 0, t: 0, born: elapsed, route: [] });
+    nextColor = randomColor();
+  }
+
+  function deliver(train, stationIdx) {
+    var p = nodePos[NUM_SWITCHES + stationIdx];
+    if (train.color === stationColors[stationIdx]) {
+      var clean = true;
+      for (var i = 0; i < train.route.length; i++) {
+        if (switchTapTime[train.route[i]] > train.born) { clean = false; break; }
+      }
+      var pts = clean ? 2 : 1;
+      score += pts; delivered++;
+      floaters.push({ x: p.x, y: p.y - 30, text: clean ? '+2 hands-free' : '+1', color: clean ? '#f0e442' : C.good, life: 1.2 });
+      pulses.push({ idx: stationIdx, life: 0.6, ok: true });
+      beep(clean ? 880 : 660, 0.14, 'triangle', 0.05); if (clean) setTimeout(function () { beep(1320, 0.12, 'triangle', 0.04); }, 70);
+      var want = colorCountFor(delivered);
+      if (want !== activeColors.length) {
+        paintStations(want);
+        banner = 'Stations repainted! ' + want + ' colors'; bannerTime = 2.5;
+      }
+    } else {
+      hearts--;
+      floaters.push({ x: p.x, y: p.y - 30, text: 'Wrong!', color: C.bad, life: 1.2 });
+      pulses.push({ idx: stationIdx, life: 0.6, ok: false }); shakeT = 0.35;
+      beep(140, 0.3, 'sawtooth', 0.05);
+      if (hearts <= 0) endGame();
+    }
+  }
+
+  function update(dt) {
+    elapsed += dt;
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) { spawnTrain(); spawnTimer += spawnInterval(); }
+
+    var speed = trainSpeed();
+    for (var i = trains.length - 1; i >= 0; i--) {
+      var tr = trains[i];
+      var remaining = speed * dt;
+      var done = false;
+      while (remaining > 0 && !done) {
+        var len = segLen(tr.from, tr.to);
+        var left = (1 - tr.t) * len;
+        if (remaining < left) { tr.t += remaining / len; remaining = 0; break; }
+        remaining -= left;
+        // arrived at tr.to
+        var n = tr.to;
+        if (n >= NUM_SWITCHES) {
+          deliver(tr, n - NUM_SWITCHES);
+          trains.splice(i, 1);
+          done = true;
+        } else {
+          var child = 2 * n + 1 + switches[n];
+          tr.route.push(n);
+          switches[n] ^= 1;          // flip-flop: junction toggles after each train passes
+          switchFlash[n] = 0.3;
+          tr.from = n; tr.to = child; tr.t = 0;
+        }
+      }
+      if (state !== 'play') return;
+    }
+
+    for (var s = 0; s < NUM_SWITCHES; s++) if (switchFlash[s] > 0) switchFlash[s] -= dt;
+    for (var f = floaters.length - 1; f >= 0; f--) {
+      floaters[f].life -= dt; floaters[f].y -= 30 * dt;
+      if (floaters[f].life <= 0) floaters.splice(f, 1);
+    }
+    if (bannerTime > 0) bannerTime -= dt;
+  }
+
+  // ---------- input ----------
+  function onPointerDown(e) {
+    if (state !== 'play') return;
+    e.preventDefault();
+    var rect = canvas.getBoundingClientRect();
+    var x = e.clientX - rect.left, y = e.clientY - rect.top;
+    var bestIdx = -1, bestD = HIT_R;
+    for (var n = 0; n < NUM_SWITCHES; n++) {
+      var p = nodePos[n];
+      var d = Math.hypot(p.x - x, p.y - y);
+      if (d <= bestD) { bestD = d; bestIdx = n; }
+    }
+    if (bestIdx >= 0) {
+      switches[bestIdx] ^= 1;
+      switchTapTime[bestIdx] = elapsed;
+      ripples.push({ n: bestIdx, life: 0.35 }); beep(420, 0.05, 'square', 0.025);
+    }
+  }
+  canvas.addEventListener('pointerdown', onPointerDown);
+
+  document.getElementById('startBtn').addEventListener('click', startGame);
+  document.getElementById('restartBtn').addEventListener('click', startGame);
+
+  // ---------- render ----------
+  function line(a, b, width, color) {
+    ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  }
+
+  function shapeOf(color) { var i = PALETTE.indexOf(color); return SHAPES[i < 0 ? 0 : i]; }
+
+  // Draws a glyph centered at x,y with radius r.
+  function glyph(shape, x, y, r) {
+    ctx.beginPath();
+    switch (shape) {
+      case 'square': ctx.rect(x - r * 0.8, y - r * 0.8, r * 1.6, r * 1.6); break;
+      case 'triangle': ctx.moveTo(x, y - r); ctx.lineTo(x + r * 0.95, y + r * 0.7); ctx.lineTo(x - r * 0.95, y + r * 0.7); ctx.closePath(); break;
+      case 'diamond': ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); break;
+      case 'star':
+        for (var i = 0; i < 10; i++) { var a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r * 1.05;
+          if (i) ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); else ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+        ctx.closePath(); break;
+      case 'cross': var t = r * 0.36;
+        ctx.moveTo(x - t, y - r); ctx.lineTo(x + t, y - r); ctx.lineTo(x + t, y - t); ctx.lineTo(x + r, y - t); ctx.lineTo(x + r, y + t);
+        ctx.lineTo(x + t, y + t); ctx.lineTo(x + t, y + r); ctx.lineTo(x - t, y + r); ctx.lineTo(x - t, y + t); ctx.lineTo(x - r, y + t);
+        ctx.lineTo(x - r, y - t); ctx.lineTo(x - t, y - t); ctx.closePath(); break;
+      case 'hex':
+        for (var h = 0; h < 6; h++) { var ha = Math.PI / 6 + h * Math.PI / 3;
+          if (h) ctx.lineTo(x + Math.cos(ha) * r, y + Math.sin(ha) * r); else ctx.moveTo(x + Math.cos(ha) * r, y + Math.sin(ha) * r); }
+        ctx.closePath(); break;
+      case 'ring': ctx.arc(x, y, r, 0, Math.PI * 2); ctx.arc(x, y, r * 0.45, 0, Math.PI * 2, true); break;
+      default: ctx.arc(x, y, r, 0, Math.PI * 2);
+    }
+    ctx.fill('evenodd');
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+  }
+
+  function heart(x, y, s) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + s * 0.35);
+    ctx.bezierCurveTo(x, y, x - s * 0.5, y - s * 0.05, x - s * 0.5, y + s * 0.3);
+    ctx.bezierCurveTo(x - s * 0.5, y + s * 0.6, x - s * 0.1, y + s * 0.75, x, y + s * 0.95);
+    ctx.bezierCurveTo(x + s * 0.1, y + s * 0.75, x + s * 0.5, y + s * 0.6, x + s * 0.5, y + s * 0.3);
+    ctx.bezierCurveTo(x + s * 0.5, y - s * 0.05, x, y, x, y + s * 0.35);
+    ctx.fill();
+  }
+
+  var lastRender = performance.now();
+  function render() {
+    var now = performance.now(), rdt = Math.min(0.05, (now - lastRender) / 1000); lastRender = now;
+    if (gridCanvas) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(gridCanvas, 0, 0); ctx.restore(); }
+    else { ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H); }
+    if (!switches) return;
+    var live = state === 'play';
+    if (live) {
+      if (shakeT > 0) shakeT -= rdt;
+      for (var pi = pulses.length - 1; pi >= 0; pi--) { pulses[pi].life -= rdt; if (pulses[pi].life <= 0) pulses.splice(pi, 1); }
+      for (var ri = ripples.length - 1; ri >= 0; ri--) { ripples[ri].life -= rdt; if (ripples[ri].life <= 0) ripples.splice(ri, 1); }
+    }
+    ctx.save();
+    if (shakeT > 0) { var m = 7 * shakeT; ctx.translate((Math.random() - 0.5) * m * 2, (Math.random() - 0.5) * m * 2); }
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+
+    // inactive branches first (dim, thin), then active (cream, thick) so they sit on top
+    var sp = nodePos[SPAWN], root = nodePos[0];
+    for (var pass = 0; pass < 2; pass++) {
+      for (var n = 0; n < NUM_SWITCHES; n++) {
+        for (var c = 0; c < 2; c++) {
+          var child = 2 * n + 1 + c;
+          var active = switches[n] === c;
+          if (active !== (pass === 1)) continue;
+          if (active) { line(nodePos[n], nodePos[child], 10, 'rgba(239,230,210,0.08)'); line(nodePos[n], nodePos[child], 5, C.rail); }
+          else { ctx.setLineDash([2, 8]); line(nodePos[n], nodePos[child], 3, C.railDim); ctx.setLineDash([]); }
+        }
+      }
+    }
+    // trunk from spawn to root
+    line(sp, root, 10, 'rgba(239,230,210,0.08)'); line(sp, root, 5, C.rail);
+
+    // depot at spawn
+    ctx.fillStyle = C.node; ctx.strokeStyle = C.rail; ctx.lineWidth = 3;
+    roundRect(sp.x - 16, sp.y - 9, 32, 18, 9); ctx.fill(); ctx.stroke();
+
+    // stations
+    for (var s = 0; s < NUM_STATIONS; s++) {
+      var p = nodePos[NUM_SWITCHES + s];
+      var col = stationColors[s];
+      var pulse = null;
+      for (var q2 = 0; q2 < pulses.length; q2++) if (pulses[q2].idx === s) pulse = pulses[q2];
+      var sc = pulse ? 1 + 0.12 * Math.sin((pulse.life / 0.6) * Math.PI) : 1;
+      var sw = stationW * sc, sh = stationH * sc, sx = p.x - sw / 2, sy = p.y + (stationH - sh) / 2;
+      if (pulse) {
+        ctx.globalAlpha = pulse.life / 0.6;
+        ctx.strokeStyle = pulse.ok ? col : C.bad; ctx.lineWidth = 3;
+        var g2 = (1 - pulse.life / 0.6) * 14;
+        roundRect(sx - g2, sy - g2, sw + g2 * 2, sh + g2 * 2, 10 + g2); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = C.node; roundRect(sx, sy, sw, sh, 10); ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = 3; roundRect(sx + 1.5, sy + 1.5, sw - 3, sh - 3, 9); ctx.stroke();
+      ctx.fillStyle = col; roundRect(sx + 1.5, sy + 1.5, sw - 3, 6, 3); ctx.fill();
+      ctx.fillStyle = col; glyph(shapeOf(col), p.x, sy + sh / 2 + 3, Math.min(10, sw * 0.26));
+    }
+
+    // switches (animated pointer that sweeps between branches)
+    for (var k = 0; k < NUM_SWITCHES; k++) {
+      var qn = nodePos[k];
+      var ch = nodePos[2 * k + 1 + switches[k]];
+      var target = Math.atan2(ch.y - qn.y, ch.x - qn.x);
+      if (swAng[k] === undefined) swAng[k] = target;
+      swAng[k] += (target - swAng[k]) * Math.min(1, rdt * 18);
+      var ang = swAng[k];
+      var flash = Math.max(0, switchFlash[k]) / 0.3;
+      if (flash > 0) {
+        ctx.strokeStyle = 'rgba(239,230,210,' + (flash * 0.6).toFixed(3) + ')'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(qn.x, qn.y, SWITCH_R + 4 + (1 - flash) * 12, 0, Math.PI * 2); ctx.stroke();
+      }
+      for (var r2 = 0; r2 < ripples.length; r2++) if (ripples[r2].n === k) {
+        var rl = ripples[r2].life / 0.35;
+        ctx.strokeStyle = 'rgba(232,96,60,' + rl.toFixed(3) + ')'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(qn.x, qn.y, SWITCH_R + (1 - rl) * 18, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.fillStyle = flash > 0 ? '#3a4a66' : C.node;
+      ctx.strokeStyle = C.rail; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(qn.x, qn.y, SWITCH_R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // chevron toward active child
+      var ax = Math.cos(ang), ay = Math.sin(ang), px = -ay, py = ax, L = SWITCH_R * 0.55;
+      ctx.strokeStyle = C.rail; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(qn.x - ax * L * 0.9, qn.y - ay * L * 0.9); ctx.lineTo(qn.x + ax * L * 0.4, qn.y + ay * L * 0.4); ctx.stroke();
+      ctx.fillStyle = C.rail;
+      ctx.beginPath();
+      ctx.moveTo(qn.x + ax * L * 1.25, qn.y + ay * L * 1.25);
+      ctx.lineTo(qn.x + ax * L * 0.15 + px * L * 0.7, qn.y + ay * L * 0.15 + py * L * 0.7);
+      ctx.lineTo(qn.x + ax * L * 0.15 - px * L * 0.7, qn.y + ay * L * 0.15 - py * L * 0.7);
+      ctx.closePath(); ctx.fill();
+    }
+
+    // trains (with short fading trail)
+    for (var i = 0; i < trains.length; i++) {
+      var tr = trains[i];
+      var a = nodePos[tr.from], b = nodePos[tr.to];
+      var x = a.x + (b.x - a.x) * tr.t, y = a.y + (b.y - a.y) * tr.t;
+      if (!tr._trail) tr._trail = [];
+      if (live) { tr._trail.push(x, y); if (tr._trail.length > 16) tr._trail.splice(0, 2); }
+      for (var tt = 0; tt < tr._trail.length - 2; tt += 2) {
+        ctx.globalAlpha = 0.35 * (tt / tr._trail.length);
+        ctx.fillStyle = tr.color;
+        ctx.beginPath(); ctx.arc(tr._trail[tt], tr._trail[tt + 1], 4 + 6 * (tt / tr._trail.length), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath(); ctx.arc(x, y + 3, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = tr.color; ctx.strokeStyle = C.bg; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = C.bg; glyph(shapeOf(tr.color), x, y, 6);
+    }
+
+    // HUD
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left'; ctx.fillStyle = C.muted; ctx.font = '600 11px ' + FONT;
+    ctx.fillText('SCORE', 16, 18);
+    ctx.fillStyle = C.text; ctx.font = '800 26px ' + FONT;
+    ctx.fillText(String(score), 16, 40);
+    for (var hh = 0; hh < 3; hh++) {
+      ctx.fillStyle = hh < hearts ? '#e8603c' : '#2c3648';
+      heart(W - 22 - (2 - hh) * 26, 16, 20);
+    }
+    // next train preview near spawn
+    var nx = W / 2 - 44, ny = sp.y;
+    ctx.textAlign = 'center'; ctx.fillStyle = C.muted; ctx.font = '600 10px ' + FONT;
+    ctx.fillText('NEXT', nx, ny - 22);
+    ctx.fillStyle = nextColor; ctx.strokeStyle = C.bg; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(nx, ny, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = C.bg; glyph(shapeOf(nextColor), nx, ny, 5);
+
+    // floaters
+    ctx.font = '800 16px ' + FONT;
+    for (var f = 0; f < floaters.length; f++) {
+      ctx.globalAlpha = Math.max(0, Math.min(1, floaters[f].life));
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillText(floaters[f].text, floaters[f].x, floaters[f].y + 2);
+      ctx.fillStyle = floaters[f].color;
+      ctx.fillText(floaters[f].text, floaters[f].x, floaters[f].y);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    if (bannerTime > 0) {
+      var by = nodePos[NUM_SWITCHES].y + stationH + 28;
+      ctx.globalAlpha = Math.min(1, bannerTime * 2, (2.5 - bannerTime) * 4);
+      ctx.font = '700 14px ' + FONT; ctx.textAlign = 'center';
+      var bw = ctx.measureText(banner.toUpperCase()).width + 32;
+      ctx.fillStyle = '#efe6d2'; roundRect(W / 2 - bw / 2, by - 15, bw, 30, 15); ctx.fill();
+      ctx.fillStyle = C.bg; ctx.fillText(banner.toUpperCase(), W / 2, by + 1);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  var last = performance.now();
+  function frame(now) {
+    var dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (state === 'play') update(dt);
+    render();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

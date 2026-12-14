@@ -1,0 +1,5 @@
+{
+  "en": "A minesweeper-style puzzle where the ground moves. Tap to dig safe tiles and read the numbers, but every few digs a marked row slides sideways, carrying its mines with it and changing the clues. Plan around each shear, flag mines with a long press, and clear field after field with three lives.",
+  "es": "Un buscaminas donde el terreno se mueve. Toca para cavar casillas seguras y lee los números, pero cada pocas excavaciones una fila marcada se desplaza de lado y arrastra sus minas, cambiando las pistas. Anticipa cada desplazamiento, marca minas con una pulsación larga y limpia un campo tras otro con tres vidas.",
+  "fr": "Un démineur où le terrain bouge. Touchez pour creuser les cases sûres et lisez les chiffres, mais tous les quelques coups, une rangée signalée glisse sur le côté avec ses mines et change les indices. Anticipez chaque glissement, posez des drapeaux en appuyant longuement et nettoyez les champs un par un avec trois vies."
+}

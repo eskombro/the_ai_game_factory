@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Shearfield</title>
+<style>
+  :root {
+    --bg: #161c1a; --bg2: #1e2724; --ink: #e9e2cf; --muted: #8d978f;
+    --amber: #f2b33d; --coral: #e5583f; --moss: #3e4c43; --sage: #7fb59a;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  html, body { margin: 0; padding: 0; height: 100%; color: var(--ink);
+    background: radial-gradient(120% 80% at 50% 0%, #22302a 0%, var(--bg) 60%) fixed, var(--bg);
+    font-family: var(--sans); overflow: hidden; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #app { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column;
+    max-width: 560px; margin: 0 auto; }
+  #hud { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between;
+    padding: 10px 12px 6px; gap: 6px; }
+  #hud > span { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center;
+    padding: 5px 4px 6px; border-radius: 8px; background: rgba(255,255,255,0.04);
+    font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+  #hud span b { color: var(--ink); font-family: var(--mono); font-size: 18px; letter-spacing: 0;
+    margin-top: 2px; font-variant-numeric: tabular-nums; }
+  #hud span:nth-child(2) b { color: var(--coral); }
+  #shiftInfo { width: 100%; text-align: center; font-family: var(--mono); font-size: 13px; letter-spacing: 0.06em;
+    color: var(--amber); padding: 4px 0 0; text-transform: uppercase; }
+  #board { flex: 1 1 auto; position: relative; }
+  #board.shake { animation: shake 0.32s cubic-bezier(.36,.07,.19,.97); }
+  @keyframes shake {
+    20% { transform: translate(-5px, 2px); } 40% { transform: translate(5px, -2px); }
+    60% { transform: translate(-3px, 1px); } 80% { transform: translate(2px, 0); } }
+  #cv { position: absolute; left: 0; top: 0; touch-action: none; }
+  #bar { flex: 0 0 auto; height: 68px; display: flex; align-items: center; padding: 0 12px; gap: 12px; }
+  #modeBtn { height: 48px; min-width: 136px; font-family: var(--mono); font-size: 14px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase; border-radius: 10px;
+    border: 1.5px solid rgba(233,226,207,0.25); background: var(--moss); color: var(--ink);
+    box-shadow: 0 3px 0 #0c100e; touch-action: manipulation; cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, transform 0.08s, box-shadow 0.08s; }
+  #modeBtn:active { transform: translateY(2px); box-shadow: 0 1px 0 #0c100e; }
+  #modeBtn.flag { background: var(--coral); border-color: #ff9b85; color: #1a0f0c; }
+  #hint { font-size: 12px; color: var(--muted); max-width: 150px; line-height: 1.35; }
+  .overlay { position: absolute; inset: 0; background: rgba(14,19,17,0.8); display: flex;
+    flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    padding: 24px; box-sizing: border-box; z-index: 10; animation: fadeIn 0.28s ease-out; }
+  .overlay > * { animation: rise 0.36s ease-out both; }
+  .overlay > *:nth-child(2) { animation-delay: 0.05s; } .overlay > *:nth-child(3) { animation-delay: 0.1s; }
+  .overlay > *:nth-child(4) { animation-delay: 0.15s; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  .overlay.hidden { display: none; }
+  .overlay h1 { margin: 0 0 6px; font-size: 40px; font-weight: 800; letter-spacing: 0.04em; }
+  .overlay h1::after { content: ""; display: block; height: 6px; margin: 10px auto 10px; width: 150px;
+    background: repeating-linear-gradient(90deg, var(--amber) 0 18px, transparent 18px 24px);
+    animation: slideStripe 1.6s ease-in-out infinite alternate; }
+  @keyframes slideStripe { from { transform: translateX(-12px); } to { transform: translateX(12px); } }
+  .overlay h2 { margin: 0 0 12px; font-size: 28px; font-weight: 800; letter-spacing: 0.03em; }
+  #clearScreen h2 { color: var(--sage); }
+  #overScreen h2 { color: var(--coral); }
+  .overlay p { max-width: 340px; font-size: 15px; line-height: 1.5; margin: 6px 0; color: #c9c3b2; }
+  .overlay p b { color: var(--amber); }
+  .overlay button { margin-top: 22px; font-family: var(--mono); font-size: 17px; font-weight: 700;
+    letter-spacing: 0.12em; text-transform: uppercase; padding: 15px 40px; border-radius: 12px;
+    border: none; background: var(--amber); color: #1b1608; box-shadow: 0 4px 0 #8a5f12;
+    touch-action: manipulation; cursor: pointer; transition: transform 0.08s, box-shadow 0.08s; }
+  .overlay button:active { transform: translateY(3px); box-shadow: 0 1px 0 #8a5f12; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <span>Field <b id="lvl">1</b></span>
+    <span>Lives <b id="lives">3</b></span>
+    <span>Mines <b id="mines">0</b></span>
+    <span>Score <b id="score">0</b></span>
+    <div id="shiftInfo">Shift in -</div>
+  </div>
+  <div id="board"><canvas id="cv"></canvas></div>
+  <div id="bar">
+    <button id="modeBtn">Mode: DIG</button>
+    <div id="hint">Hold a tile to flag it</div>
+  </div>
+
+  <div id="startScreen" class="overlay">
+    <h1>Shearfield</h1>
+    <p>Tap tiles to dig. Numbers count mines in the 8 tiles around them. Hold a tile (or switch mode) to flag a mine.</p>
+    <p>The twist: every few digs a marked row <b>shears sideways</b> one step, carrying mines, flags and dug tiles with it. Numbers update instantly. Dig every safe tile to clear the field.</p>
+    <button id="startBtn">Start</button>
+  </div>
+  <div id="clearScreen" class="overlay hidden">
+    <h2>Field cleared!</h2>
+    <p id="clearText"></p>
+    <button id="nextBtn">Next field</button>
+  </div>
+  <div id="overScreen" class="overlay hidden">
+    <h2>Game over</h2>
+    <p id="overText"></p>
+    <button id="againBtn">Play again</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var COLS = 8, ROWS = 10, MAX_LIVES = 3, HOLD_MS = 380, MOVE_TOL = 12;
+
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  var boardEl = document.getElementById('board');
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---- state ----
+  var mine, rev, flag, boom;
+  var level, lives, score, best, mineCount, shiftEvery, digsLeft, nextShift;
+  var firstDig, state = 'start'; // start | play | clear | over
+  var flagMode = false;
+  var flashRow = -1, flashUntil = 0, flashDir = 1; // cosmetic: shear slide animation
+  try { best = parseInt(localStorage.getItem('shearfield_best') || '0', 10) || 0; } catch (e) { best = 0; }
+
+  function grid(v) { var g = []; for (var r = 0; r < ROWS; r++) { g.push([]); for (var c = 0; c < COLS; c++) g[r].push(v); } return g; }
+
+  function levelParams(l) {
+    mineCount = Math.round(8 + 10 * (1 - Math.exp(-(l - 1) / 3)));
+    shiftEvery = Math.max(3, Math.round(3 + 5 * Math.exp(-(l - 1) / 2.5)));
+  }
+
+  function newGame() { level = 1; lives = MAX_LIVES; score = 0; startLevel(); }
+
+  function startLevel() {
+    levelParams(level);
+    mine = grid(false); rev = grid(false); flag = grid(false); boom = grid(false);
+    firstDig = true;
+    digsLeft = shiftEvery;
+    pickNextShift();
+    state = 'play';
+    updateHud(); draw();
+  }
+
+  function placeMines(sr, sc) {
+    var cells = [];
+    for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+      if (Math.abs(r - sr) <= 1 && Math.abs(c - sc) <= 1) continue;
+      cells.push([r, c]);
+    }
+    for (var i = cells.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = cells[i]; cells[i] = cells[j]; cells[j] = t; }
+    for (var k = 0; k < mineCount && k < cells.length; k++) mine[cells[k][0]][cells[k][1]] = true;
+  }
+
+  function inB(r, c) { return r >= 0 && r < ROWS && c >= 0 && c < COLS; }
+  function count(r, c) {
+    var n = 0;
+    for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      if (inB(r + dr, c + dc) && mine[r + dr][c + dc]) n++;
+    }
+    return n;
+  }
+
+  function rowHasHidden(r) {
+    for (var c = 0; c < COLS; c++) if (!rev[r][c]) return true;
+    return false;
+  }
+
+  function pickNextShift() {
+    var cand = [];
+    for (var r = 0; r < ROWS; r++) if (rowHasHidden(r)) cand.push(r);
+    if (!cand.length) for (var r2 = 0; r2 < ROWS; r2++) cand.push(r2);
+    var row = cand[Math.floor(Math.random() * cand.length)];
+    if (nextShift && cand.length > 1 && row === nextShift.row) row = cand[(cand.indexOf(row) + 1) % cand.length];
+    nextShift = { row: row, dir: Math.random() < 0.5 ? -1 : 1 };
+  }
+
+  function rotRow(arr, r, dir) {
+    var row = arr[r];
+    if (dir > 0) row.unshift(row.pop()); else row.push(row.shift());
+  }
+
+  function doShift() {
+    var r = nextShift.row, d = nextShift.dir;
+    rotRow(mine, r, d); rotRow(rev, r, d); rotRow(flag, r, d); rotRow(boom, r, d);
+    flashRow = r; flashDir = d; flashUntil = performance.now() + 450; sfx('shear');
+    digsLeft = shiftEvery;
+    pickNextShift();
+  }
+
+  function flood(r0, c0) {
+    var stack = [[r0, c0]], revealed = 0;
+    while (stack.length) {
+      var p = stack.pop(), r = p[0], c = p[1];
+      if (!inB(r, c) || rev[r][c] || flag[r][c] || mine[r][c]) continue;
+      rev[r][c] = true; revealed++;
+      if (count(r, c) === 0) {
+        for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) if (dr || dc) stack.push([r + dr, c + dc]);
+      }
+    }
+    return revealed;
+  }
+
+  function dig(r, c) {
+    if (state !== 'play' || rev[r][c] || flag[r][c]) return;
+    if (firstDig) { placeMines(r, c); firstDig = false; }
+    if (mine[r][c]) {
+      rev[r][c] = true; boom[r][c] = true;
+      lives--; sfx('boom'); shake();
+      if (lives <= 0) { gameOver(); return; }
+    } else {
+      score += 5 * flood(r, c); sfx('dig');
+    }
+    digsLeft--;
+    if (digsLeft <= 0) doShift();
+    if (checkClear()) return;
+    updateHud(); draw();
+  }
+
+  function toggleFlag(r, c) {
+    if (state !== 'play' || rev[r][c]) return;
+    flag[r][c] = !flag[r][c]; sfx('flag');
+    updateHud(); draw();
+  }
+
+  function checkClear() {
+    if (firstDig) return false;
+    for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) if (!mine[r][c] && !rev[r][c]) return false;
+    var bonus = 50 * level + 20 * lives;
+    score += bonus;
+    var healed = lives < MAX_LIVES;
+    if (healed) lives++;
+    state = 'clear'; sfx('clear');
+    saveBest();
+    updateHud(); draw();
+    $('clearText').textContent = 'Field ' + level + ' bonus +' + bonus + '. ' + (healed ? 'You regained a life. ' : '') +
+      'Next field: more mines, faster shears.';
+    $('clearScreen').classList.remove('hidden');
+    return true;
+  }
+
+  function gameOver() {
+    state = 'over';
+    // reveal all mines
+    for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) if (mine[r][c]) rev[r][c] = true;
+    saveBest();
+    updateHud(); draw();
+    $('overText').textContent = 'You reached field ' + level + ' with ' + score + ' points. Best: ' + best + '.';
+    $('overScreen').classList.remove('hidden');
+  }
+
+  function saveBest() {
+    if (score > best) { best = score; try { localStorage.setItem('shearfield_best', String(best)); } catch (e) {} }
+  }
+
+  function updateHud() {
+    var flags = 0;
+    for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) if (flag[r][c]) flags++;
+    $('lvl').textContent = level;
+    $('lives').textContent = lives;
+    $('mines').textContent = (mineCount - flags);
+    $('score').textContent = score;
+    $('shiftInfo').textContent = 'Row ' + (nextShift.row + 1) + ' shears ' + (nextShift.dir > 0 ? 'RIGHT' : 'LEFT') +
+      ' in ' + digsLeft + ' dig' + (digsLeft === 1 ? '' : 's');
+  }
+
+  // ---- layout / render ----
+  var cell = 40, gx = 0, gy = 0, margin = 24, dpr = 1;
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    var w = boardEl.clientWidth, h = boardEl.clientHeight;
+    cv.width = Math.floor(w * dpr); cv.height = Math.floor(h * dpr);
+    cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    margin = Math.max(18, Math.min(30, w * 0.06));
+    cell = Math.floor(Math.min((w - 2 * margin - 8) / COLS, (h - 8) / ROWS));
+    gx = Math.floor((w - cell * COLS) / 2);
+    gy = Math.floor((h - cell * ROWS) / 2);
+    if (mine) draw();
+  }
+
+  // ---- presentation (palette, juice, sound) ----
+  var COL = { hidden: '#3e4c43', hiddenHi: '#4b5b50', hiddenLo: '#2c3630', open: '#e9e2cf', openLine: '#d6cdb5',
+    mine: '#1d2320', hit: '#e5583f', shownMine: '#9a8f78', flag: '#e5583f', amber: '#f2b33d', wrong: '#f2b33d' };
+  var NUM_COL = ['', '#2f6fb0', '#3d8a5a', '#c4432c', '#7a4fb0', '#b0601c', '#1f8a8a', '#1d2320', '#6d6a60'];
+  var FONT = 'ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';
+  var SLIDE_MS = 240;
+
+  var actx = null;
+  function sfx(kind) {
+    try {
+      if (!actx) { var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; actx = new AC(); }
+      if (actx.state === 'suspended') actx.resume();
+      var t = actx.currentTime;
+      var tone = function (f0, f1, dur, type, vol, delay) {
+        var o = actx.createOscillator(), g = actx.createGain(), st = t + (delay || 0);
+        o.type = type; o.frequency.setValueAtTime(f0, st); o.frequency.exponentialRampToValueAtTime(f1, st + dur);
+        g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(vol, st + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
+        o.connect(g); g.connect(actx.destination); o.start(st); o.stop(st + dur + 0.02);
+      };
+      if (kind === 'dig') tone(660, 520, 0.06, 'triangle', 0.08);
+      else if (kind === 'flag') tone(880, 1100, 0.05, 'square', 0.03);
+      else if (kind === 'boom') { tone(180, 40, 0.35, 'sawtooth', 0.12); tone(90, 30, 0.4, 'sine', 0.2); }
+      else if (kind === 'shear') tone(240, 480, 0.2, 'triangle', 0.07);
+      else if (kind === 'clear') { tone(523, 523, 0.12, 'triangle', 0.08); tone(659, 659, 0.12, 'triangle', 0.08, 0.1); tone(784, 784, 0.2, 'triangle', 0.08, 0.2); }
+    } catch (e) {}
+  }
+  function shake() {
+    boardEl.classList.remove('shake'); void boardEl.offsetWidth; boardEl.classList.add('shake');
+  }
+  boardEl.addEventListener('animationend', function () { boardEl.classList.remove('shake'); });
+
+  function rrect(x, y, w, h, rad) {
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, rad); else ctx.rect(x, y, w, h);
+    ctx.fill();
+  }
+
+  function drawCell(r, c, x, yy) {
+    var g = Math.max(1, Math.round(cell * 0.05)), rad = Math.max(2, cell * 0.14), s = cell - 2 * g;
+    if (rev[r][c]) {
+      ctx.fillStyle = boom[r][c] ? COL.hit : (mine[r][c] ? COL.shownMine : COL.open);
+      rrect(x + g, yy + g, s, s, rad);
+      if (mine[r][c]) {
+        var mx = x + cell / 2, my = yy + cell / 2, mr = cell * 0.2;
+        ctx.strokeStyle = COL.mine; ctx.lineWidth = Math.max(2, cell * 0.07); ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (var k = 0; k < 4; k++) { var an = k * Math.PI / 4; ctx.moveTo(mx - Math.cos(an) * mr * 1.45, my - Math.sin(an) * mr * 1.45); ctx.lineTo(mx + Math.cos(an) * mr * 1.45, my + Math.sin(an) * mr * 1.45); }
+        ctx.stroke();
+        ctx.fillStyle = COL.mine; ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.arc(mx - mr * 0.35, my - mr * 0.35, mr * 0.25, 0, Math.PI * 2); ctx.fill();
+      } else {
+        var n = count(r, c);
+        if (n) { ctx.fillStyle = NUM_COL[n]; ctx.fillText(String(n), x + cell / 2, yy + cell / 2 + 1); }
+      }
+    } else {
+      ctx.fillStyle = COL.hiddenLo; rrect(x + g, yy + g, s, s, rad);
+      ctx.fillStyle = COL.hidden; rrect(x + g, yy + g, s, s - Math.max(2, cell * 0.08), rad);
+      ctx.fillStyle = 'rgba(255,255,255,0.05)'; rrect(x + g + 2, yy + g + 2, s - 4, s * 0.35, rad * 0.7);
+      if (flag[r][c]) {
+        ctx.fillStyle = '#e9e2cf';
+        ctx.fillRect(x + cell * 0.36, yy + cell * 0.2, Math.max(2, cell * 0.06), cell * 0.56);
+        ctx.fillRect(x + cell * 0.28, yy + cell * 0.72, cell * 0.36, Math.max(2, cell * 0.06));
+        ctx.fillStyle = COL.flag;
+        ctx.beginPath();
+        ctx.moveTo(x + cell * 0.40, yy + cell * 0.2);
+        ctx.lineTo(x + cell * 0.74, yy + cell * 0.34);
+        ctx.lineTo(x + cell * 0.40, yy + cell * 0.48);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+    if (state === 'over' && flag[r][c] && !mine[r][c]) {
+      ctx.strokeStyle = COL.wrong; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x + cell * 0.2, yy + cell * 0.2); ctx.lineTo(x + cell * 0.8, yy + cell * 0.8); ctx.stroke();
+    }
+  }
+
+  function draw() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    if (!mine) return;
+    var now = performance.now();
+    var W = cell * COLS, H = cell * ROWS;
+    // board backing plate
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    rrect(gx - 4, gy - 4, W + 8, H + 8, Math.max(6, cell * 0.2));
+    // shear telegraph
+    if (state === 'play') {
+      var sr = nextShift.row, y = gy + sr * cell, urgent = digsLeft <= 1;
+      ctx.fillStyle = urgent ? 'rgba(242,179,61,0.30)' : 'rgba(242,179,61,0.14)';
+      rrect(gx - margin, y, W + 2 * margin, cell, Math.max(4, cell * 0.16));
+      ctx.fillStyle = COL.amber;
+      var ax = nextShift.dir > 0 ? gx + W + 3 : gx - 3;
+      var tip = nextShift.dir > 0 ? ax + margin - 6 : ax - margin + 6;
+      ctx.beginPath();
+      ctx.moveTo(tip, y + cell / 2);
+      ctx.lineTo(ax, y + cell * 0.22);
+      ctx.lineTo(ax, y + cell * 0.78);
+      ctx.closePath(); ctx.fill();
+      // countdown on opposite side
+      ctx.font = 'bold ' + Math.floor(margin * 0.72) + 'px ' + FONT;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var cx = nextShift.dir > 0 ? gx - margin / 2 - 2 : gx + W + margin / 2 + 2;
+      ctx.fillText(String(digsLeft), cx, y + cell / 2 + 1);
+    }
+    ctx.font = 'bold ' + Math.floor(cell * 0.52) + 'px ' + FONT;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    var animating = flashRow >= 0 && now < flashUntil;
+    var slideT = animating ? Math.min(1, (now - (flashUntil - 450)) / SLIDE_MS) : 1;
+    var ease = 1 - Math.pow(1 - slideT, 3);
+    for (var r = 0; r < ROWS; r++) {
+      var yy = gy + r * cell;
+      if (animating && r === flashRow && slideT < 1) {
+        // visual-only slide: tiles glide from their old column into the new one, wrapping at the edge
+        var dx = -flashDir * cell * (1 - ease);
+        ctx.save();
+        ctx.beginPath(); ctx.rect(gx, yy, W, cell); ctx.clip();
+        for (var c2 = 0; c2 < COLS; c2++) {
+          drawCell(r, c2, gx + c2 * cell + dx, yy);
+          drawCell(r, c2, gx + c2 * cell + dx + flashDir * W, yy);
+        }
+        ctx.restore();
+      } else {
+        for (var c = 0; c < COLS; c++) drawCell(r, c, gx + c * cell, yy);
+      }
+    }
+    if (animating) {
+      var fade = (flashUntil - now) / 450;
+      ctx.fillStyle = 'rgba(242,179,61,' + (0.35 * fade) + ')';
+      rrect(gx, gy + flashRow * cell, W, cell, Math.max(4, cell * 0.16));
+      requestAnimationFrame(draw);
+    }
+  }
+
+  // ---- input (pointer events: touch + mouse unified) ----
+  var press = null; // {id, x, y, r, c, timer, held}
+  function cellAt(px, py) {
+    var c = Math.floor((px - gx) / cell), r = Math.floor((py - gy) / cell);
+    return inB(r, c) ? [r, c] : null;
+  }
+  function localXY(e) { var b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
+
+  cv.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    if (state !== 'play' || press) return;
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+    var p = localXY(e), rc = cellAt(p[0], p[1]);
+    if (!rc) return;
+    if (e.pointerType === 'mouse' && e.button === 2) { toggleFlag(rc[0], rc[1]); return; } // desktop bonus
+    try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+    press = { id: e.pointerId, x: p[0], y: p[1], r: rc[0], c: rc[1], held: false };
+    press.timer = setTimeout(function () {
+      if (!press) return;
+      press.held = true;
+      toggleFlag(press.r, press.c);
+      if (navigator.vibrate) { try { navigator.vibrate(20); } catch (err) {} }
+    }, HOLD_MS);
+  });
+  cv.addEventListener('pointermove', function (e) {
+    if (!press || e.pointerId !== press.id) return;
+    var p = localXY(e);
+    if (Math.abs(p[0] - press.x) > MOVE_TOL || Math.abs(p[1] - press.y) > MOVE_TOL) cancelPress();
+  });
+  function endPress(e) {
+    if (!press || e.pointerId !== press.id) return;
+    clearTimeout(press.timer);
+    var pr = press; press = null;
+    if (pr.held) return;
+    if (flagMode) toggleFlag(pr.r, pr.c); else dig(pr.r, pr.c);
+  }
+  function cancelPress() { if (press) { clearTimeout(press.timer); press = null; } }
+  cv.addEventListener('pointerup', endPress);
+  cv.addEventListener('pointercancel', cancelPress);
+  cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  $('modeBtn').addEventListener('click', function () {
+    flagMode = !flagMode;
+    this.textContent = flagMode ? 'Mode: FLAG' : 'Mode: DIG';
+    this.classList.toggle('flag', flagMode);
+    $('hint').textContent = flagMode ? 'Tap = flag, hold = flag' : 'Hold a tile to flag it';
+  });
+  $('startBtn').addEventListener('click', function () { $('startScreen').classList.add('hidden'); newGame(); });
+  $('nextBtn').addEventListener('click', function () { $('clearScreen').classList.add('hidden'); level++; startLevel(); });
+  $('againBtn').addEventListener('click', function () { $('overScreen').classList.add('hidden'); newGame(); });
+
+  window.addEventListener('resize', resize);
+  resize();
+})();
+</script>
+</body>
+</html>

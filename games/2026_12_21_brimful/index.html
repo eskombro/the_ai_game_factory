@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Brimful</title>
+<style>
+  :root {
+    --bg: #1d1612; --bg2: #2b2019; --cream: #f4ead8; --ink: #2a1d16;
+    --muted: #9a8775; --glass: rgba(244,234,216,0.05); --rim: rgba(244,234,216,0.42);
+    --honey: #e8a93a; --honey2: #f6c766; --jam: #c8473d; --jam2: #e0695c; --sage: #7fa07a;
+    --serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', serif;
+    --sans: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--cream);
+    font-family: var(--sans);
+    overscroll-behavior: none;
+    user-select: none; -webkit-user-select: none;
+  }
+  body { background: radial-gradient(120% 70% at 50% 0%, var(--bg2) 0%, var(--bg) 70%) fixed; }
+  button { font-family: inherit; cursor: pointer; }
+  #app {
+    max-width: 480px; margin: 0 auto; height: 100%;
+    display: flex; flex-direction: column;
+    padding: 10px 12px;
+  }
+  #hud {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);
+    padding: 4px 2px 8px; border-bottom: 1px solid rgba(244,234,216,0.08);
+  }
+  #hud b {
+    font-size: 22px; letter-spacing: 0; color: var(--cream); margin-left: 4px;
+    font-variant-numeric: tabular-nums; display: inline-block;
+  }
+  #score { color: var(--honey2) !important; }
+  #hud b.bump { animation: bump 0.35s ease-out; }
+  @keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
+  #msg {
+    text-align: center; min-height: 26px; font-size: 15px; line-height: 26px;
+    color: var(--cream); margin-top: 6px; letter-spacing: 0.02em;
+  }
+  #msg.brim { color: var(--honey2); font-weight: 700; }
+  #msg.crack { color: var(--jam2); font-weight: 700; }
+  #msg.cash { color: var(--sage); }
+  #msg.pop { animation: msgpop 0.4s ease-out; }
+  @keyframes msgpop { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
+  #jars {
+    display: flex; gap: 10px; justify-content: space-between;
+    margin-top: 6px;
+  }
+  .col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; position: relative; }
+  .cap { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+  .cap b {
+    font-family: var(--serif); font-size: 26px; letter-spacing: 0; color: var(--cream);
+    margin-left: 2px; font-variant-numeric: tabular-nums;
+  }
+  .jar {
+    position: relative; width: 100%; height: 34vh; min-height: 170px; max-height: 260px;
+    border: 2px solid var(--rim); border-top: none; border-radius: 6px 6px 22px 22px;
+    background: var(--glass); overflow: hidden; cursor: pointer;
+    box-shadow: inset 0 -10px 24px rgba(0,0,0,0.25);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  /* glass sheen + brim line */
+  .jar::before {
+    content: ''; position: absolute; top: 8px; bottom: 14px; left: 7px; width: 5px;
+    border-radius: 4px; background: rgba(255,255,255,0.10); z-index: 3; pointer-events: none;
+  }
+  .jar::after {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 0;
+    border-top: 2px dashed rgba(244,234,216,0.22); pointer-events: none;
+  }
+  .jar.hover {
+    border-color: var(--honey2);
+    box-shadow: inset 0 -10px 24px rgba(0,0,0,0.25), 0 0 0 3px rgba(246,199,102,0.18), 0 0 22px rgba(246,199,102,0.25);
+  }
+  .fill {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
+    background: linear-gradient(180deg, var(--honey2) 0%, var(--honey) 14px, #c98a24 100%);
+    transition: height 0.32s cubic-bezier(.3,1.4,.5,1), background 0.25s;
+  }
+  .fill::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    background: rgba(255,248,230,0.55);
+  }
+  .fill.danger { background: linear-gradient(180deg, var(--jam2) 0%, var(--jam) 14px, #9c3029 100%); }
+  .fill.danger::before { animation: slosh 0.9s ease-in-out infinite; }
+  @keyframes slosh { 50% { opacity: 0.15; } }
+  .contents {
+    position: absolute; left: 0; right: 0; bottom: 6px; z-index: 2;
+    display: flex; flex-direction: column-reverse; align-items: center; gap: 3px;
+  }
+  .pip {
+    width: 30px; height: 22px; line-height: 22px; text-align: center;
+    background: var(--cream); color: var(--ink); border-radius: 5px; font-size: 13px; font-weight: 800;
+    box-shadow: 0 1px 0 rgba(0,0,0,0.25); font-variant-numeric: tabular-nums;
+  }
+  .pip:nth-child(3n+1) { rotate: -4deg; }
+  .pip:nth-child(3n+2) { rotate: 3deg; }
+  .pip:last-child { animation: plop 0.28s ease-out; }
+  @keyframes plop { from { translate: 0 -40px; opacity: 0; } 70% { translate: 0 2px; opacity: 1; } to { translate: 0 0; } }
+  .sum { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .cash {
+    width: 100%; min-height: 48px; font-size: 15px; font-weight: 700; letter-spacing: 0.03em;
+    border: 1.5px solid var(--sage); border-radius: 12px; background: rgba(127,160,122,0.16); color: #cfe3c8;
+    transition: background 0.15s, opacity 0.15s, scale 0.1s;
+  }
+  .cash:not(:disabled):active { background: rgba(127,160,122,0.35); scale: 0.96; }
+  .cash:disabled { background: transparent; border-color: rgba(244,234,216,0.12); color: rgba(244,234,216,0.28); cursor: default; }
+  .col.shake { animation: shake 0.42s ease-out; }
+  @keyframes shake {
+    0%,100% { translate: 0 0; } 15% { translate: -7px 0; } 30% { translate: 6px 0; }
+    45% { translate: -5px 0; } 60% { translate: 3px 0; } 80% { translate: -1px 0; }
+  }
+  .col.glow .jar { animation: glow 0.6s ease-out; }
+  @keyframes glow {
+    0% { box-shadow: inset 0 -10px 24px rgba(0,0,0,0.25), 0 0 0 0 rgba(246,199,102,0.8); border-color: var(--honey2); }
+    100% { box-shadow: inset 0 -10px 24px rgba(0,0,0,0.25), 0 0 0 18px rgba(246,199,102,0); }
+  }
+  .floater {
+    position: absolute; left: 50%; top: 38%; z-index: 6; pointer-events: none;
+    font-family: var(--serif); font-size: 26px; font-weight: 700; white-space: nowrap;
+    translate: -50% 0; animation: floatup 0.95s ease-out forwards;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.5);
+  }
+  .floater.brim { color: var(--honey2); }
+  .floater.crack { color: var(--jam2); }
+  .floater.cash { color: #cfe3c8; font-size: 20px; }
+  @keyframes floatup { 0% { opacity: 0; translate: -50% 10px; scale: 0.7; } 20% { opacity: 1; scale: 1.1; } 100% { opacity: 0; translate: -50% -60px; scale: 1; } }
+  .spark {
+    position: absolute; width: 6px; height: 6px; border-radius: 50%; pointer-events: none; z-index: 6;
+    animation: spark 0.6s ease-out forwards;
+  }
+  @keyframes spark { to { translate: var(--dx) var(--dy); opacity: 0; scale: 0.3; } }
+  #tray {
+    margin-top: 18px; display: flex; align-items: center; gap: 16px;
+    padding-left: 6px;
+  }
+  #die {
+    width: 88px; height: 88px; border-radius: 18px;
+    background: var(--cream); color: var(--ink);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--serif); font-size: 46px; font-weight: 700; font-variant-numeric: tabular-nums;
+    touch-action: none; cursor: grab;
+    position: relative; z-index: 5;
+    box-shadow: inset 0 -6px 0 rgba(42,29,22,0.12), 0 6px 0 #b9a890, 0 10px 18px rgba(0,0,0,0.4);
+  }
+  /* #die uses `transform` for dragging, so juice uses the independent rotate/scale properties */
+  #die.roll { animation: tumble 0.38s cubic-bezier(.2,.9,.3,1.2); }
+  @keyframes tumble { 0% { rotate: -200deg; scale: 0.5; } 100% { rotate: 0deg; scale: 1; } }
+  #die.dragging { opacity: 0.95; cursor: grabbing; scale: 1.08; rotate: -6deg;
+    box-shadow: inset 0 -6px 0 rgba(42,29,22,0.12), 0 6px 0 #b9a890, 0 22px 30px rgba(0,0,0,0.5); }
+  #die.empty { background: rgba(244,234,216,0.06); color: rgba(244,234,216,0.25); box-shadow: inset 0 0 0 2px rgba(244,234,216,0.12); cursor: default; }
+  #dieinfo { font-size: 13px; line-height: 1.6; color: var(--muted); }
+  #dieinfo b { color: var(--honey2); font-size: 15px; display: inline-block; animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.45; } }
+  #stagecall {
+    position: fixed; left: 0; right: 0; top: 40%; margin: 0 auto; width: max-content; pointer-events: none; z-index: 15;
+    padding: 4px 26px 10px; border-radius: 18px; background: rgba(20,15,12,0.82); border: 1px solid rgba(246,199,102,0.35);
+    font-family: var(--serif); font-style: italic; font-size: 44px; color: var(--honey2);
+    text-shadow: 0 4px 18px rgba(0,0,0,0.7); opacity: 0;
+  }
+  #stagecall.show { animation: callout 1.3s ease-out forwards; }
+  @keyframes callout { 0% { opacity: 0; scale: 1.6; } 20% { opacity: 1; scale: 1; } 75% { opacity: 1; } 100% { opacity: 0; translate: 0 -20px; } }
+  .overlay {
+    position: fixed; inset: 0;
+    background: radial-gradient(90% 60% at 50% 40%, rgba(43,32,25,0.96) 0%, rgba(20,15,12,0.97) 100%);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 24px; text-align: center; z-index: 20;
+    animation: fadein 0.35s ease-out;
+  }
+  @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+  .overlay.hidden { display: none; }
+  .overlay h1 {
+    margin: 0 0 14px; font-family: var(--serif); font-style: italic; font-weight: 700;
+    font-size: 52px; color: var(--honey2); letter-spacing: -0.01em;
+    animation: drop 0.5s cubic-bezier(.3,1.5,.5,1);
+  }
+  @keyframes drop { from { translate: 0 -24px; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+  .overlay .mark {
+    width: 54px; height: 64px; margin-bottom: 14px; position: relative;
+    border: 2px solid var(--rim); border-top: none; border-radius: 5px 5px 16px 16px; overflow: hidden;
+  }
+  .overlay .mark::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 0;
+    background: linear-gradient(180deg, var(--honey2), var(--honey));
+    animation: brimfill 1.6s 0.2s cubic-bezier(.4,1.3,.5,1) forwards;
+  }
+  @keyframes brimfill { to { height: 100%; } }
+  .overlay p { max-width: 330px; font-size: 15px; line-height: 1.55; margin: 6px 0; color: #d9ccb8; }
+  .overlay p b { color: var(--honey2); }
+  #overText { font-size: 18px; color: var(--cream); }
+  #overBest { color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; font-size: 12px !important; }
+  .bigbtn {
+    margin-top: 22px; min-width: 200px; min-height: 56px; font-size: 20px; font-weight: 800; letter-spacing: 0.04em;
+    border: none; border-radius: 16px; background: var(--honey2); color: var(--ink);
+    box-shadow: 0 5px 0 #b67d1d, 0 10px 20px rgba(0,0,0,0.35);
+    transition: translate 0.08s, box-shadow 0.08s;
+  }
+  .bigbtn:active { translate: 0 4px; box-shadow: 0 1px 0 #b67d1d, 0 4px 10px rgba(0,0,0,0.35); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <div>Score <b id="score">0</b></div>
+    <div>Cracks <b id="cracks">0</b>/3</div>
+    <div>Bag <b id="bag">0</b></div>
+  </div>
+  <div id="msg"></div>
+  <div id="jars"></div>
+  <div id="tray">
+    <div id="die">?</div>
+    <div id="dieinfo"></div>
+  </div>
+</div>
+
+<div id="stagecall"></div>
+
+<div id="start" class="overlay">
+  <div class="mark"></div>
+  <h1>Brimful</h1>
+  <p>Drag each die (or tap a jar) to drop it in. Fill a jar to <b>exactly</b> its number for sum &times; dice points.</p>
+  <p>Go over and the jar cracks (3 cracks ends the game). Tap <b>Cash</b> to bank a jar's sum safely.</p>
+  <button id="startBtn" class="bigbtn">Start</button>
+</div>
+
+<div id="over" class="overlay hidden">
+  <h1 id="overTitle">Game Over</h1>
+  <p id="overText"></p>
+  <p id="overBest"></p>
+  <button id="againBtn" class="bigbtn">Play again</button>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---- Config ----
+  var BAG_SIZE = 45;
+  var MAX_CRACKS = 3;
+  var NUM_JARS = 3;
+  // Stage by dice drawn so far: [maxDrawnExclusive, dieFaces]
+  var STAGES = [
+    { until: 15, faces: 6 },
+    { until: 30, faces: 8 },
+    { until: 45, faces: 10 }
+  ];
+  // Target ranges ramp smoothly (linear in dice drawn) instead of jumping per stage.
+  var CAP_START = { min: 8,  max: 12 };  // first die
+  var CAP_END   = { min: 16, max: 22 };  // last die
+  var BEST_KEY = 'brimful_best';
+
+  // ---- State ----
+  var state = null;
+
+  // ---- DOM ----
+  var $ = function (id) { return document.getElementById(id); };
+  var jarsEl = $('jars'), dieEl = $('die'), dieInfo = $('dieinfo'), msgEl = $('msg');
+  var scoreEl = $('score'), cracksEl = $('cracks'), bagEl = $('bag');
+  var jarEls = [];
+
+  function rint(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+
+  function stageFor(drawn) {
+    for (var i = 0; i < STAGES.length; i++) if (drawn < STAGES[i].until) return STAGES[i];
+    return STAGES[STAGES.length - 1];
+  }
+
+  function newCap() {
+    var t = Math.max(0, Math.min(1, (state.drawn - 1) / (BAG_SIZE - 1)));
+    var lo = Math.round(CAP_START.min + (CAP_END.min - CAP_START.min) * t);
+    var hi = Math.round(CAP_START.max + (CAP_END.max - CAP_START.max) * t);
+    return rint(lo, hi);
+  }
+
+  function buildJars() {
+    jarsEl.innerHTML = '';
+    jarEls = [];
+    for (var i = 0; i < NUM_JARS; i++) {
+      var col = document.createElement('div');
+      col.className = 'col';
+      col.innerHTML =
+        '<div class="cap">fill to <b></b></div>' +
+        '<div class="jar"><div class="fill"></div><div class="contents"></div></div>' +
+        '<div class="sum"></div>' +
+        '<button class="cash">Cash</button>';
+      jarsEl.appendChild(col);
+      var refs = {
+        col: col,
+        cap: col.querySelector('.cap b'),
+        jar: col.querySelector('.jar'),
+        fill: col.querySelector('.fill'),
+        contents: col.querySelector('.contents'),
+        sum: col.querySelector('.sum'),
+        cash: col.querySelector('.cash')
+      };
+      (function (idx, r) {
+        r.jar.addEventListener('click', function () { placeDie(idx); });
+        r.cash.addEventListener('click', function (e) { e.stopPropagation(); cashJar(idx); });
+      })(i, refs);
+      jarEls.push(refs);
+    }
+  }
+
+  function jarSum(j) { var s = 0; for (var i = 0; i < j.dice.length; i++) s += j.dice[i]; return s; }
+
+  function newGame() {
+    state = {
+      score: 0, cracks: 0, drawn: 0, current: null, faces: 6,
+      jars: [], playing: true
+    };
+    for (var i = 0; i < NUM_JARS; i++) state.jars.push({ cap: 0, dice: [] });
+    for (var k = 0; k < NUM_JARS; k++) state.jars[k].cap = newCap();
+    say('');
+    rollNext();
+    render();
+  }
+
+  function rollNext() {
+    if (state.drawn >= BAG_SIZE) { state.current = null; return; }
+    var s = stageFor(state.drawn);
+    state.faces = s.faces;
+    state.current = rint(1, s.faces);
+    state.drawn++;
+  }
+
+  function say(t) { msgEl.textContent = t; msgEl.className = ''; }
+
+  // ---- Cosmetic juice only (reads state, never changes it) ----
+  var actx = null, lastShown = { drawn: -1, faces: 6, score: 0 };
+  function tone(freq, dur, type, vol, slide) {
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      var t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+      o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
+      if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
+      g.gain.setValueAtTime(vol || 0.06, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+    } catch (e) {}
+  }
+  function restartAnim(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+  function fx(kind, idx, label) {
+    var r = jarEls[idx]; if (!r) return;
+    if (kind !== 'drop') restartAnim(msgEl, 'pop');
+    if (kind === 'drop') { tone(330 + Math.random() * 80, 0.09, 'triangle', 0.05); return; }
+    msgEl.classList.add(kind);
+    var f = document.createElement('div');
+    f.className = 'floater ' + kind; f.textContent = label;
+    r.col.appendChild(f);
+    setTimeout(function () { f.remove(); }, 1000);
+    if (kind === 'brim') {
+      restartAnim(r.col, 'glow');
+      var colors = ['#f6c766', '#e8a93a', '#f4ead8'];
+      for (var k = 0; k < 12; k++) {
+        var sp = document.createElement('div'), a = (k / 12) * Math.PI * 2;
+        sp.className = 'spark';
+        sp.style.left = '50%'; sp.style.top = '30%';
+        sp.style.background = colors[k % 3];
+        sp.style.setProperty('--dx', Math.cos(a) * (30 + Math.random() * 25) + 'px');
+        sp.style.setProperty('--dy', Math.sin(a) * (30 + Math.random() * 25) - 20 + 'px');
+        r.col.appendChild(sp);
+        (function (el) { setTimeout(function () { el.remove(); }, 650); })(sp);
+      }
+      tone(523, 0.12, 'triangle', 0.07);
+      setTimeout(function () { tone(659, 0.12, 'triangle', 0.07); }, 90);
+      setTimeout(function () { tone(784, 0.22, 'triangle', 0.07); }, 180);
+    } else if (kind === 'crack') {
+      restartAnim(r.col, 'shake');
+      tone(180, 0.28, 'sawtooth', 0.05, 60);
+      if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+    } else if (kind === 'cash') {
+      tone(880, 0.08, 'sine', 0.05);
+      setTimeout(function () { tone(1175, 0.12, 'sine', 0.05); }, 60);
+    }
+  }
+  function renderFx() {
+    if (state.score !== lastShown.score) restartAnim(scoreEl, 'bump');
+    if (state.drawn !== lastShown.drawn && state.current !== null && state.playing) {
+      restartAnim(dieEl, 'roll');
+      if (state.faces !== lastShown.faces && state.drawn > 1) {
+        var c = $('stagecall'); c.textContent = 'now d' + state.faces;
+        restartAnim(c, 'show');
+        tone(392, 0.15, 'triangle', 0.06); setTimeout(function () { tone(587, 0.25, 'triangle', 0.06); }, 120);
+      }
+    }
+    lastShown.drawn = state.drawn; lastShown.faces = state.faces; lastShown.score = state.score;
+  }
+
+  function placeDie(idx) {
+    if (!state || !state.playing || state.current === null) return;
+    var j = state.jars[idx];
+    var v = state.current;
+    j.dice.push(v);
+    var sum = jarSum(j);
+    if (sum === j.cap) {
+      var pts = sum * j.dice.length;
+      state.score += pts;
+      say('BRIMFUL! ' + sum + ' x ' + j.dice.length + ' dice = +' + pts);
+      fx('brim', idx, '+' + pts);
+      j.dice = [];
+      j.cap = newCap();
+    } else if (sum > j.cap) {
+      state.cracks++;
+      say('CRACK! ' + sum + ' > ' + j.cap + ' — contents lost');
+      fx('crack', idx, 'crack!');
+      j.dice = [];
+      j.cap = newCap();
+    } else {
+      say('');
+      fx('drop', idx);
+    }
+    if (state.cracks >= MAX_CRACKS) { render(); endGame(false); return; }
+    rollNext();
+    if (state.current === null) { render(); endGame(true); return; }
+    render();
+  }
+
+  function cashJar(idx) {
+    if (!state || !state.playing) return;
+    var j = state.jars[idx];
+    var sum = jarSum(j);
+    if (sum <= 0) return;
+    state.score += sum;
+    say('Cashed +' + sum);
+    fx('cash', idx, '+' + sum);
+    j.dice = [];
+    j.cap = newCap();
+    render();
+  }
+
+  function endGame(bagEmpty) {
+    state.playing = false;
+    var sweep = 0;
+    if (bagEmpty) {
+      // Final sweep: leftover jar contents are cashed automatically.
+      for (var i = 0; i < NUM_JARS; i++) { sweep += jarSum(state.jars[i]); state.jars[i].dice = []; }
+      state.score += sweep;
+    }
+    var best = 0;
+    try { best = parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch (e) {}
+    var isBest = state.score > best;
+    if (isBest) { best = state.score; try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {} }
+    render();
+    $('overTitle').textContent = bagEmpty ? 'Bag Empty!' : 'Three Cracks!';
+    $('overText').textContent = 'Final score: ' + state.score +
+      (bagEmpty && sweep > 0 ? ' (incl. +' + sweep + ' final sweep)' : '');
+    $('overBest').textContent = isBest ? 'New best!' : 'Best: ' + best;
+    setTimeout(function () { $('over').classList.remove('hidden'); }, 500);
+  }
+
+  function render() {
+    scoreEl.textContent = state.score;
+    cracksEl.textContent = state.cracks;
+    bagEl.textContent = BAG_SIZE - state.drawn;
+    for (var i = 0; i < NUM_JARS; i++) {
+      var j = state.jars[i], r = jarEls[i];
+      var sum = jarSum(j);
+      r.cap.textContent = j.cap;
+      r.fill.style.height = Math.min(100, (sum / j.cap) * 100) + '%';
+      var room = j.cap - sum;
+      r.fill.classList.toggle('danger', state.current !== null && room > 0 && room < state.faces);
+      r.sum.textContent = sum + '/' + j.cap + '  (' + j.dice.length + ')';
+      r.contents.innerHTML = '';
+      for (var d = 0; d < j.dice.length; d++) {
+        var p = document.createElement('div');
+        p.className = 'pip';
+        p.textContent = j.dice[d];
+        r.contents.appendChild(p);
+      }
+      r.cash.disabled = !state.playing || sum === 0;
+      r.cash.textContent = sum > 0 ? 'Cash ' + sum : 'Cash';
+    }
+    if (state.current === null || !state.playing) {
+      dieEl.textContent = '-';
+      dieEl.classList.add('empty');
+      dieInfo.innerHTML = state.playing ? 'Bag empty' : '';
+    } else {
+      dieEl.textContent = state.current;
+      dieEl.classList.remove('empty');
+      var left = BAG_SIZE - state.drawn;
+      var nextStage = stageFor(state.drawn);
+      var info = 'd' + state.faces + ' (1-' + state.faces + ')<br>' + left + ' dice left in bag';
+      if (left > 0 && nextStage.faces !== state.faces) info += '<br><b>Next: d' + nextStage.faces + '!</b>';
+      dieInfo.innerHTML = info;
+    }
+    renderFx();
+  }
+
+  // ---- Drag the die (pointer events: touch + mouse share one path) ----
+  var drag = null;
+
+  function jarIndexAt(x, y) {
+    for (var i = 0; i < jarEls.length; i++) {
+      var rc = jarEls[i].jar.getBoundingClientRect();
+      // Generous hit area: whole column width, from cap label down to the jar bottom.
+      var cr = jarEls[i].col.getBoundingClientRect();
+      if (x >= cr.left - 4 && x <= cr.right + 4 && y >= cr.top - 20 && y <= rc.bottom + 30) return i;
+    }
+    return -1;
+  }
+
+  function setHover(idx) {
+    for (var i = 0; i < jarEls.length; i++) jarEls[i].jar.classList.toggle('hover', i === idx);
+  }
+
+  dieEl.addEventListener('pointerdown', function (e) {
+    if (!state || !state.playing || state.current === null) return;
+    e.preventDefault();
+    drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false };
+    try { dieEl.setPointerCapture(e.pointerId); } catch (err) {}
+    dieEl.classList.add('dragging');
+  });
+
+  dieEl.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+    if (Math.abs(dx) + Math.abs(dy) > 8) drag.moved = true;
+    dieEl.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    setHover(jarIndexAt(e.clientX, e.clientY));
+  });
+
+  function endDrag(e, cancelled) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var idx = cancelled ? -1 : jarIndexAt(e.clientX, e.clientY);
+    drag = null;
+    dieEl.style.transform = '';
+    dieEl.classList.remove('dragging');
+    setHover(-1);
+    if (idx >= 0) placeDie(idx);
+  }
+  dieEl.addEventListener('pointerup', function (e) { endDrag(e, false); });
+  dieEl.addEventListener('pointercancel', function (e) { endDrag(e, true); });
+
+  // ---- Screens ----
+  function start() {
+    $('start').classList.add('hidden');
+    $('over').classList.add('hidden');
+    newGame();
+  }
+  $('startBtn').addEventListener('click', start);
+  $('againBtn').addEventListener('click', start);
+
+  // Prevent page scroll/bounce while dragging on touch devices.
+  document.addEventListener('touchmove', function (e) { if (drag) e.preventDefault(); }, { passive: false });
+
+  buildJars();
+  state = { score: 0, cracks: 0, drawn: 0, current: null, faces: 6, jars: [], playing: false };
+  for (var i = 0; i < NUM_JARS; i++) state.jars.push({ cap: 10, dice: [] });
+  render();
+})();
+</script>
+</body>
+</html>

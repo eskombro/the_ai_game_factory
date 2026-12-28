@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Heliotrope</title>
+<style>
+  :root {
+    --paper: #f3ecdc; --paper2: #e9dfc7; --ink: #2f2838; --muted: #7a6f80;
+    --helio: #7e4fa8; --sun: #f5b82e; --leaf: #4f7a4a; --soil: #6a4c37;
+  }
+  html, body { margin: 0; padding: 0; height: 100%; background: var(--paper); color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    background: radial-gradient(120% 80% at 50% 0%, #fbf5e6 0%, var(--paper) 55%, var(--paper2) 100%); }
+  #wrap { display: flex; flex-direction: column; align-items: center; height: 100%; padding-top: 10px; box-sizing: border-box; }
+  #hud { display: flex; gap: 5px; font-size: 11px; padding: 4px 6px; flex-wrap: wrap; justify-content: center;
+    letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+  #hud span { background: rgba(255,255,255,0.55); border: 1px solid rgba(47,40,56,0.1); border-radius: 999px; padding: 5px 9px; white-space: nowrap; }
+  #hud b { color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; letter-spacing: 0; margin-left: 3px; }
+  #hud span:last-child b { color: #c4820e; }
+  #msg { min-height: 22px; font-size: 14px; color: var(--helio); text-align: center; padding: 6px 8px 2px;
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-style: italic; }
+  #board { touch-action: none; display: block; background: transparent; margin-top: 4px; }
+  #board.bump { animation: bump 0.28s ease; }
+  @keyframes bump { 20% { transform: translateX(-5px); } 45% { transform: translateX(4px); } 70% { transform: translateX(-2px); } }
+  #controls { display: flex; width: 100%; max-width: 440px; justify-content: flex-start; padding: 10px 12px; box-sizing: border-box; gap: 10px; }
+  button { font: 600 17px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 14px 22px; min-height: 48px;
+    border: 0; border-radius: 999px; background: var(--helio); color: #fff; touch-action: manipulation; cursor: pointer;
+    box-shadow: 0 3px 0 #5a3480, 0 6px 14px rgba(126,79,168,0.25); transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s; }
+  button:hover { filter: brightness(1.07); }
+  button:active { transform: translateY(2px); box-shadow: 0 1px 0 #5a3480, 0 2px 6px rgba(126,79,168,0.2); }
+  button.secondary { background: transparent; color: var(--soil); font-size: 15px; padding: 12px 18px;
+    box-shadow: inset 0 0 0 1.5px rgba(106,76,55,0.45); }
+  button.secondary:active { box-shadow: inset 0 0 0 1.5px rgba(106,76,55,0.7); }
+  .overlay { position: fixed; inset: 0; background: rgba(243,236,220,0.78); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+    display: flex; align-items: center; justify-content: center; z-index: 10; animation: fadeIn 0.3s ease both; }
+  #endOverlay { animation-delay: 0.35s; }
+  #endOverlay .panel { animation-delay: 0.35s; }
+  .overlay.hidden { display: none; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(0.98); } to { opacity: 1; transform: none; } }
+  .panel { max-width: 320px; margin: 16px; padding: 26px 24px 24px; text-align: center; background: #fffaf0; border-radius: 18px;
+    box-shadow: 0 1px 0 rgba(47,40,56,0.08), 0 18px 40px rgba(60,40,30,0.18); animation: rise 0.35s cubic-bezier(.2,.8,.2,1) both; }
+  .panel h1 { margin: 0 0 12px; color: var(--helio); font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    font-weight: 600; font-size: 34px; letter-spacing: 0.01em; }
+  .panel p { line-height: 1.5; margin: 8px 0; font-size: 15px; color: #4a4152; }
+  .panel p b { color: var(--ink); }
+  .panel button { margin-top: 12px; min-width: 150px; }
+  .sunmark { width: 34px; height: 34px; margin: 0 auto 10px; border-radius: 50%; background: var(--sun);
+    box-shadow: 0 0 0 7px rgba(245,184,46,0.22), 0 0 0 15px rgba(245,184,46,0.1); animation: glow 2.6s ease-in-out infinite; }
+  @keyframes glow { 50% { box-shadow: 0 0 0 9px rgba(245,184,46,0.26), 0 0 0 19px rgba(245,184,46,0.08); } }
+  @media (prefers-reduced-motion: reduce) { .sunmark, .overlay, .panel, #board.bump { animation: none !important; } }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="hud">
+    <span>Level <b id="hLevel">1</b></span>
+    <span>Score <b id="hScore">0</b></span>
+    <span>Seeds <b id="hLives">3</b></span>
+    <span>Suns <b id="hSuns">0</b></span>
+  </div>
+  <div id="msg">Swipe (or tap a side) to raise the sun.</div>
+  <canvas id="board"></canvas>
+  <div id="controls">
+    <button id="btnReplant" class="secondary">Replant (-1 seed)</button>
+  </div>
+</div>
+
+<div id="startOverlay" class="overlay">
+  <div class="panel">
+    <div class="sunmark"></div>
+    <h1>Heliotrope</h1>
+    <p>Swipe or tap toward a side of the garden to put the sun there. <b>Every</b> vine grows one step toward it at once.</p>
+    <p>Grow each vine into its matching flower bed before the suns run out. Vines, rocks and walls block growth.</p>
+    <button id="btnStart">Start</button>
+  </div>
+</div>
+
+<div id="endOverlay" class="overlay hidden">
+  <div class="panel">
+    <h1 id="endTitle">Wilted</h1>
+    <p id="endText"></p>
+    <button id="btnEnd">Retry</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var COLORS = ['#e2574c', '#4b9be0', '#f29a38', '#b27ae0']; // poppy, cornflower, marigold, heliotrope
+  var DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  var DIR_NAMES = ['up', 'down', 'left', 'right'];
+  var START_LIVES = 3;
+
+  var canvas = document.getElementById('board');
+  var ctx = canvas.getContext('2d');
+  var hLevel = document.getElementById('hLevel');
+  var hScore = document.getElementById('hScore');
+  var hLives = document.getElementById('hLives');
+  var hSuns = document.getElementById('hSuns');
+  var msgEl = document.getElementById('msg');
+  var startOverlay = document.getElementById('startOverlay');
+  var endOverlay = document.getElementById('endOverlay');
+  var endTitle = document.getElementById('endTitle');
+  var endText = document.getElementById('endText');
+  var btnEnd = document.getElementById('btnEnd');
+
+  // ---- game state ----
+  var level = 1, score = 0, lives = START_LIVES;
+  var N = 5;              // grid size
+  var rocks = [];         // boolean per cell
+  var vines = [];         // {color, cells:[idx], target:idx, bloomed:bool}
+  var layout = null;      // saved initial layout for retry
+  var suns = 0, par = 0;
+  var lastDir = null;
+  var mode = 'start';     // 'start' | 'play' | 'levelEnd' | 'over'
+  var endAction = null;
+
+  // ---- geometry ----
+  var cellPx = 50, pad = 30, boardPx = 300;
+
+  function resize() {
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var avail = Math.min(vw - 16, vh - 190, 460);
+    if (avail < 200) avail = 200;
+    pad = Math.round(avail * 0.07);
+    cellPx = Math.floor((avail - pad * 2) / N);
+    boardPx = cellPx * N;
+    var total = boardPx + pad * 2;
+    var dpr = window.devicePixelRatio || 1;
+    canvas.style.width = total + 'px';
+    canvas.style.height = total + 'px';
+    canvas.width = Math.round(total * dpr);
+    canvas.height = Math.round(total * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  // ---- level parameters ----
+  function params(L) {
+    var size = Math.min(7, 5 + Math.floor((L - 1) / 4));
+    var nv = Math.min(4, 1 + Math.floor(L / 3));
+    var nr = Math.min(Math.floor(size * size * 0.18), Math.floor(size * size * 0.06) + Math.floor(L / 2));
+    var seq = Math.min(12, 3 + Math.floor((L + 1) * 0.75));
+    return { size: size, vines: nv, rocks: nr, seq: seq };
+  }
+
+  // Spare suns beyond par: generous early, tightening to 2 by level 9.
+  function sunSlack(L) { return Math.max(2, 5 - Math.floor(L / 3)); }
+
+  function rnd(n) { return Math.floor(Math.random() * n); }
+
+  // Core growth rule: every unbloomed vine tip tries to step one cell in dir.
+  // Destinations are always distinct (distinct tips, same offset), so order doesn't matter.
+  // Returns true if any vine grew.
+  function applyGrowth(size, rockArr, vineArr, dir, useTargets) {
+    var d = DIRS[dir];
+    var occ = new Array(size * size);
+    var i, j;
+    for (i = 0; i < occ.length; i++) occ[i] = rockArr[i] ? -2 : -1;
+    for (i = 0; i < vineArr.length; i++) for (j = 0; j < vineArr[i].cells.length; j++) occ[vineArr[i].cells[j]] = i;
+    var moved = false;
+    for (i = 0; i < vineArr.length; i++) {
+      var v = vineArr[i];
+      if (v.bloomed) continue;
+      var tip = v.cells[v.cells.length - 1];
+      var x = tip % size + d[0], y = Math.floor(tip / size) + d[1];
+      if (x < 0 || y < 0 || x >= size || y >= size) continue;
+      var ni = y * size + x;
+      if (occ[ni] !== -1) continue;
+      occ[ni] = i;
+      v.cells.push(ni);
+      moved = true;
+      if (useTargets && ni === v.target) v.bloomed = true;
+    }
+    return moved;
+  }
+
+  // Generate a guaranteed-solvable level by simulating a random sun sequence
+  // and planting each flower where its vine ends up.
+  function generate(L) {
+    var p = params(L);
+    var seqLen = p.seq;
+    for (var attempt = 0; attempt < 4000; attempt++) {
+      if (attempt > 0 && attempt % 800 === 0 && seqLen > 3) seqLen--;
+      var size = p.size, cellsN = size * size;
+      var rockArr = new Array(cellsN).fill(false);
+      var used = new Array(cellsN).fill(false);
+      var k;
+      for (k = 0; k < p.rocks; k++) {
+        var r = rnd(cellsN);
+        if (!rockArr[r]) { rockArr[r] = true; used[r] = true; }
+      }
+      var vs = [];
+      for (k = 0; k < p.vines; k++) {
+        var s, tries = 0;
+        do { s = rnd(cellsN); tries++; } while (used[s] && tries < 100);
+        if (used[s]) break;
+        used[s] = true;
+        vs.push({ cells: [s] });
+      }
+      if (vs.length !== p.vines) continue;
+      var ok = true, seq = [], prev = null;
+      for (k = 0; k < seqLen; k++) {
+        var opts = DIR_NAMES.filter(function (dn) { return dn !== prev; });
+        var dir = opts[rnd(opts.length)];
+        if (!applyGrowth(size, rockArr, vs, dir, false)) { ok = false; break; }
+        seq.push(dir);
+        prev = dir;
+      }
+      if (!ok) continue;
+      // every vine must have grown at least 2 cells and must not end in a straight line from its seed
+      for (k = 0; k < vs.length; k++) {
+        var c = vs[k].cells;
+        if (c.length < 3) { ok = false; break; }
+        var sx = c[0] % size, sy = Math.floor(c[0] / size);
+        var ex = c[c.length - 1] % size, ey = Math.floor(c[c.length - 1] / size);
+        if (sx === ex || sy === ey) { ok = false; break; }
+      }
+      if (!ok) continue;
+      return {
+        size: size,
+        rocks: rockArr,
+        vines: vs.map(function (v, idx) {
+          return { color: COLORS[idx], seed: v.cells[0], target: v.cells[v.cells.length - 1] };
+        }),
+        par: seq.length,
+        solution: seq
+      };
+    }
+    // Extremely unlikely fallback: trivial single-vine level
+    return { size: 5, rocks: new Array(25).fill(false), vines: [{ color: COLORS[0], seed: 0, target: 12 }], par: 4, solution: ['right', 'right', 'down', 'down'] };
+  }
+
+  function loadLayout(lay) {
+    N = lay.size;
+    rocks = lay.rocks.slice();
+    vines = lay.vines.map(function (v) { return { color: v.color, cells: [v.seed], target: v.target, bloomed: false }; });
+    par = lay.par;
+    suns = par + sunSlack(level);
+    lastDir = null;
+    resize();
+    updateHud();
+  }
+
+  function newLevel() {
+    layout = generate(level);
+    loadLayout(layout);
+    mode = 'play';
+    msgEl.textContent = 'Level ' + level + ': par ' + par + ' suns.';
+  }
+
+  function updateHud() {
+    hLevel.textContent = level;
+    hScore.textContent = score;
+    hLives.textContent = lives;
+    hSuns.textContent = suns;
+  }
+
+  function allBloomed() {
+    for (var i = 0; i < vines.length; i++) if (!vines[i].bloomed) return false;
+    return true;
+  }
+
+  function anyMovePossible() {
+    for (var k = 0; k < DIR_NAMES.length; k++) {
+      var copy = vines.map(function (v) { return { cells: v.cells.slice(), target: v.target, bloomed: v.bloomed }; });
+      if (applyGrowth(N, rocks, copy, DIR_NAMES[k], true)) return true;
+    }
+    return false;
+  }
+
+  function sunTo(dir) {
+    if (mode !== 'play') return;
+    lastDir = dir;
+    var moved = applyGrowth(N, rocks, vines, dir, true);
+    if (!moved) {
+      msgEl.textContent = 'Nothing can grow that way.';
+      draw();
+      bump(); // cosmetic shake only
+      return; // no sun spent on a blocked direction
+    }
+    suns--;
+    updateHud();
+    draw();
+    if (allBloomed()) {
+      var gained = 100 * level + 50 * suns;
+      score += gained;
+      updateHud();
+      msgEl.textContent = 'Bloomed!';
+      showEnd('Bloomed!', 'Level ' + level + ' cleared. +' + gained + ' points (' + suns + (suns === 1 ? ' sun' : ' suns') + ' left).', 'Next level', function () {
+        level++;
+        newLevel();
+      });
+      mode = 'levelEnd';
+      return;
+    }
+    if (suns <= 0) { wilt('Out of suns.'); return; }
+    if (!anyMovePossible()) { wilt('Every vine is boxed in.'); return; }
+    msgEl.textContent = suns + (suns === 1 ? ' sun' : ' suns') + ' left.';
+  }
+
+  function wilt(reason) {
+    lives--;
+    updateHud();
+    msgEl.textContent = reason;
+    if (lives <= 0) {
+      mode = 'over';
+      showEnd('Garden Over', reason + ' No seeds left. Final score: ' + score + ' (reached level ' + level + ').', 'Play again', function () {
+        level = 1; score = 0; lives = START_LIVES;
+        newLevel();
+      });
+    } else {
+      mode = 'levelEnd';
+      showEnd('Wilted', reason + ' ' + lives + ' seed' + (lives === 1 ? '' : 's') + ' left. Try this garden again.', 'Retry', function () {
+        loadLayout(layout);
+        mode = 'play';
+        msgEl.textContent = 'Level ' + level + ': par ' + par + ' suns.';
+      });
+    }
+  }
+
+  function showEnd(title, text, btnLabel, action) {
+    endTitle.textContent = title;
+    endText.textContent = text;
+    btnEnd.textContent = btnLabel;
+    endAction = action;
+    endOverlay.classList.remove('hidden');
+  }
+
+  // ---- rendering (presentation only: reads game state, never mutates it) ----
+  var GROW_MS = 190, SUN_MS = 260, BLOOM_MS = 420;
+  var REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var fx = { ref: null, lens: [], prevLens: [], bloomed: [], bloomT: [], growT: -1e9, parts: [],
+             sunDir: null, sunFrom: null, sunTo: null, sunT: -1e9, raf: 0 };
+
+  function nowMs() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+  function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+  function easeOut(x) { return 1 - Math.pow(1 - x, 3); }
+  function easeBack(x) { var c = 1.7; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); }
+
+  function cellCenter(idx) {
+    return [pad + (idx % N + 0.5) * cellPx, pad + (Math.floor(idx / N) + 0.5) * cellPx];
+  }
+  function rrect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+  }
+  function sunPos(dir) {
+    var total = boardPx + pad * 2, sx = total / 2, sy = total / 2;
+    if (dir === 'up') sy = pad / 2;
+    if (dir === 'down') sy = total - pad / 2;
+    if (dir === 'left') sx = pad / 2;
+    if (dir === 'right') sx = total - pad / 2;
+    return [sx, sy];
+  }
+
+  // Called by the game whenever state changes; diffs against last frame to start tweens.
+  function draw() {
+    var t = nowMs(), i;
+    if (fx.ref !== vines) {
+      fx.ref = vines;
+      fx.lens = vines.map(function (v) { return v.cells.length; });
+      fx.prevLens = fx.lens.slice();
+      fx.bloomed = vines.map(function (v) { return v.bloomed; });
+      fx.bloomT = vines.map(function () { return -1e9; });
+      fx.parts = []; fx.growT = -1e9;
+    } else {
+      var grew = false;
+      for (i = 0; i < vines.length; i++) if (vines[i].cells.length !== fx.lens[i]) grew = true;
+      if (grew) {
+        fx.prevLens = fx.lens.slice();
+        fx.lens = vines.map(function (v) { return v.cells.length; });
+        fx.growT = t;
+      }
+      for (i = 0; i < vines.length; i++) {
+        if (vines[i].bloomed && !fx.bloomed[i]) {
+          fx.bloomed[i] = true;
+          fx.bloomT[i] = t + GROW_MS;
+          var c = cellCenter(vines[i].target);
+          for (var k = 0; k < 14; k++) {
+            var ang = Math.random() * Math.PI * 2, sp = 0.6 + Math.random() * 0.8;
+            fx.parts.push({ x: c[0], y: c[1], vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
+              t0: t + GROW_MS, life: 520 + Math.random() * 260, col: k % 3 ? vines[i].color : '#f5b82e', r: 1.5 + Math.random() * 2 });
+          }
+        }
+      }
+    }
+    if (lastDir !== fx.sunDir) {
+      var cur = fx.sunTo ? currentSun(t) : null;
+      fx.sunDir = lastDir;
+      fx.sunFrom = cur;
+      fx.sunTo = lastDir ? sunPos(lastDir) : null;
+      fx.sunT = t;
+    } else if (lastDir) {
+      fx.sunTo = sunPos(lastDir); // keep in sync after resize
+    }
+    if (REDUCED) { fx.growT = -1e9; fx.sunT = -1e9; fx.parts = []; for (i = 0; i < fx.bloomT.length; i++) fx.bloomT[i] = -1e9; }
+    if (!fx.raf) fx.raf = requestAnimationFrame(frame);
+    render(t);
+  }
+  function currentSun(t) {
+    if (!fx.sunTo) return null;
+    if (!fx.sunFrom) return fx.sunTo;
+    var e = easeOut(clamp01((t - fx.sunT) / SUN_MS));
+    return [fx.sunFrom[0] + (fx.sunTo[0] - fx.sunFrom[0]) * e, fx.sunFrom[1] + (fx.sunTo[1] - fx.sunFrom[1]) * e];
+  }
+  function frame(t) {
+    fx.raf = 0;
+    t = nowMs();
+    if (render(t)) fx.raf = requestAnimationFrame(frame);
+  }
+  function bump() {
+    if (REDUCED) return;
+    canvas.classList.remove('bump'); void canvas.offsetWidth; canvas.classList.add('bump');
+  }
+
+  // Draws one frame; returns true while something is still animating.
+  function render(t) {
+    var total = boardPx + pad * 2, busy = false, i;
+    ctx.clearRect(0, 0, total, total);
+    var gp = clamp01((t - fx.growT) / GROW_MS), ge = easeOut(gp);
+    if (gp < 1) busy = true;
+
+    // board frame + soil checker
+    ctx.save();
+    ctx.shadowColor = 'rgba(60,40,30,0.25)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 4;
+    rrect(pad - 4, pad - 4, boardPx + 8, boardPx + 8, 12);
+    ctx.fillStyle = '#5a3f2d'; ctx.fill();
+    ctx.restore();
+    ctx.save();
+    rrect(pad, pad, boardPx, boardPx, 9); ctx.clip();
+    for (var cy = 0; cy < N; cy++) for (var cx = 0; cx < N; cx++) {
+      ctx.fillStyle = (cx + cy) % 2 ? '#6f5039' : '#7a5a41';
+      ctx.fillRect(pad + cx * cellPx, pad + cy * cellPx, cellPx, cellPx);
+    }
+    // warm light wash from the sun's side
+    var sp = currentSun(t);
+    if (sp) {
+      var wash = ctx.createRadialGradient(sp[0], sp[1], 0, sp[0], sp[1], boardPx * 1.1);
+      wash.addColorStop(0, 'rgba(255,214,120,0.28)'); wash.addColorStop(1, 'rgba(255,214,120,0)');
+      ctx.fillStyle = wash; ctx.fillRect(pad, pad, boardPx, boardPx);
+    }
+    ctx.restore();
+
+    // rocks: rounded pebbles
+    for (i = 0; i < rocks.length; i++) {
+      if (!rocks[i]) continue;
+      var rx = pad + (i % N) * cellPx, ry = pad + Math.floor(i / N) * cellPx, m = cellPx * 0.12;
+      rrect(rx + m, ry + m + 2, cellPx - m * 2, cellPx - m * 2, cellPx * 0.28);
+      ctx.fillStyle = 'rgba(30,20,15,0.35)'; ctx.fill();
+      rrect(rx + m, ry + m, cellPx - m * 2, cellPx - m * 2, cellPx * 0.28);
+      ctx.fillStyle = '#c8bca8'; ctx.fill();
+      ctx.beginPath(); ctx.ellipse(rx + cellPx * 0.4, ry + cellPx * 0.36, cellPx * 0.14, cellPx * 0.08, -0.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fill();
+    }
+
+    // flower beds
+    vines.forEach(function (v, vi) {
+      var c = cellCenter(v.target), h = cellPx * 0.38;
+      rrect(c[0] - h, c[1] - h, h * 2, h * 2, cellPx * 0.14);
+      ctx.fillStyle = 'rgba(255,245,225,0.10)'; ctx.fill();
+      ctx.save();
+      ctx.setLineDash([cellPx * 0.1, cellPx * 0.07]);
+      ctx.strokeStyle = v.color; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.restore();
+    });
+
+    // vines
+    vines.forEach(function (v, vi) {
+      var n = v.cells.length, pts = [];
+      for (var k = 0; k < n; k++) pts.push(cellCenter(v.cells[k]));
+      var animating = gp < 1 && fx.prevLens[vi] < n && n > 1;
+      if (animating) {
+        var a = pts[n - 2], b = pts[n - 1];
+        pts[n - 1] = [a[0] + (b[0] - a[0]) * ge, a[1] + (b[1] - a[1]) * ge];
+      }
+      var lw = Math.max(4, cellPx * 0.2);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      // shadow stroke
+      ctx.beginPath();
+      pts.forEach(function (p, k) { if (k === 0) ctx.moveTo(p[0], p[1] + 2); else ctx.lineTo(p[0], p[1] + 2); });
+      ctx.strokeStyle = 'rgba(30,20,15,0.35)'; ctx.lineWidth = lw; ctx.stroke();
+      ctx.beginPath();
+      pts.forEach(function (p, k) { if (k === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]); });
+      ctx.strokeStyle = v.color; ctx.lineWidth = lw; ctx.stroke();
+      // little leaves on the stem joints
+      for (var j = 1; j < n - 1; j++) {
+        var p0 = pts[j - 1], p1 = pts[j];
+        var ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) + (j % 2 ? 1 : -1) * Math.PI / 2;
+        ctx.save();
+        ctx.translate(p1[0] + Math.cos(ang) * lw * 0.3, p1[1] + Math.sin(ang) * lw * 0.3);
+        ctx.rotate(ang + 0.6 * (j % 2 ? 1 : -1));
+        ctx.beginPath(); ctx.ellipse(lw * 0.5, 0, lw * 0.55, lw * 0.28, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#86b36a'; ctx.fill();
+        ctx.restore();
+      }
+      // seed
+      var s = pts[0], ss = cellPx * 0.19;
+      rrect(s[0] - ss, s[1] - ss, ss * 2, ss * 2, ss * 0.45);
+      ctx.fillStyle = v.color; ctx.fill();
+      ctx.strokeStyle = 'rgba(30,20,15,0.35)'; ctx.lineWidth = 1.5; ctx.stroke();
+      // growing tip
+      if (!v.bloomed || t < fx.bloomT[vi]) {
+        var tp = pts[n - 1];
+        ctx.beginPath(); ctx.arc(tp[0], tp[1], cellPx * 0.15, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff8e8'; ctx.fill();
+        ctx.strokeStyle = v.color; ctx.lineWidth = 3; ctx.stroke();
+      }
+    });
+
+    // bloomed flowers (pop in after the growth tween)
+    vines.forEach(function (v, vi) {
+      if (!v.bloomed) return;
+      var bp = clamp01((t - fx.bloomT[vi]) / BLOOM_MS);
+      if (bp < 1) busy = true;
+      if (bp <= 0) return;
+      var sc = easeBack(bp), c = cellCenter(v.target);
+      ctx.save();
+      ctx.translate(c[0], c[1]); ctx.scale(sc, sc); ctx.rotate((1 - bp) * 0.8);
+      ctx.fillStyle = v.color;
+      for (var a = 0; a < 5; a++) {
+        var an = a * Math.PI * 2 / 5 - Math.PI / 2;
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(an) * cellPx * 0.2, Math.sin(an) * cellPx * 0.2, cellPx * 0.17, cellPx * 0.12, an, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      for (a = 0; a < 5; a++) {
+        an = a * Math.PI * 2 / 5 - Math.PI / 2;
+        ctx.beginPath(); ctx.arc(Math.cos(an) * cellPx * 0.24, Math.sin(an) * cellPx * 0.24, cellPx * 0.05, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.beginPath(); ctx.arc(0, 0, cellPx * 0.11, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd25a'; ctx.fill();
+      ctx.strokeStyle = 'rgba(120,70,10,0.5)'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.restore();
+    });
+
+    // bloom burst particles
+    fx.parts = fx.parts.filter(function (p) {
+      var age = t - p.t0;
+      if (age > p.life) return false;
+      busy = true;
+      if (age < 0) return true;
+      var k = age / p.life, d = easeOut(k) * cellPx * 0.9;
+      ctx.globalAlpha = 1 - k;
+      ctx.beginPath(); ctx.arc(p.x + p.vx * d, p.y + p.vy * d, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = p.col; ctx.fill();
+      ctx.globalAlpha = 1;
+      return true;
+    });
+
+    // sun
+    if (sp) {
+      if (t - fx.sunT < SUN_MS) busy = true;
+      var r = Math.max(5, pad * 0.27);
+      var glow = ctx.createRadialGradient(sp[0], sp[1], r * 0.5, sp[0], sp[1], r * 2.2);
+      glow.addColorStop(0, 'rgba(245,184,46,0.45)'); glow.addColorStop(1, 'rgba(245,184,46,0)');
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(sp[0], sp[1], r * 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#f5b82e'; ctx.lineWidth = Math.max(1.5, r * 0.18); ctx.lineCap = 'round';
+      for (var q = 0; q < 8; q++) {
+        var qa = q * Math.PI / 4 + (t - fx.sunT) * 0.0006;
+        ctx.beginPath();
+        ctx.moveTo(sp[0] + Math.cos(qa) * r * 1.3, sp[1] + Math.sin(qa) * r * 1.3);
+        ctx.lineTo(sp[0] + Math.cos(qa) * r * 1.6, sp[1] + Math.sin(qa) * r * 1.6);
+        ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(sp[0], sp[1], r, 0, Math.PI * 2);
+      ctx.fillStyle = '#f5b82e'; ctx.fill();
+      ctx.beginPath(); ctx.arc(sp[0] - r * 0.25, sp[1] - r * 0.25, r * 0.4, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,240,190,0.6)'; ctx.fill();
+    }
+    return busy;
+  }
+
+  // ---- input (pointer events: touch + mouse) ----
+  var downX = 0, downY = 0, downId = null;
+  canvas.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    downId = e.pointerId;
+    downX = e.clientX; downY = e.clientY;
+  });
+  canvas.addEventListener('pointerup', function (e) {
+    if (e.pointerId !== downId) return;
+    e.preventDefault();
+    downId = null;
+    var dx = e.clientX - downX, dy = e.clientY - downY;
+    if (Math.abs(dx) < 20 && Math.abs(dy) < 20) {
+      // tap: direction from board centre toward the tap
+      var rect = canvas.getBoundingClientRect();
+      dx = e.clientX - (rect.left + rect.width / 2);
+      dy = e.clientY - (rect.top + rect.height / 2);
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+    }
+    sunTo(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+  });
+  canvas.addEventListener('pointercancel', function () { downId = null; });
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  document.addEventListener('touchmove', function (e) { if (e.target === canvas) e.preventDefault(); }, { passive: false });
+
+  document.getElementById('btnStart').addEventListener('click', function () {
+    startOverlay.classList.add('hidden');
+    level = 1; score = 0; lives = START_LIVES;
+    newLevel();
+  });
+  btnEnd.addEventListener('click', function () {
+    endOverlay.classList.add('hidden');
+    var a = endAction; endAction = null;
+    if (a) a();
+  });
+  document.getElementById('btnReplant').addEventListener('click', function () {
+    if (mode !== 'play') return;
+    if (suns === par + sunSlack(level) && vines.every(function (v) { return v.cells.length === 1; })) {
+      msgEl.textContent = 'Nothing to replant yet.';
+      return;
+    }
+    wilt('You replanted.');
+  });
+
+  window.addEventListener('resize', resize);
+  resize();
+})();
+</script>
+</body>
+</html>
